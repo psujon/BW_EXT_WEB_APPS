@@ -474,8 +474,8 @@ export default function PieceRate({ token }) {
     <div className="space-y-6">
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
-        {/* Piece Rate Entry Form */}
-        <div className="lg:col-span-1 bg-[#18223c]/75 backdrop-blur-md border border-white/6 rounded-2xl p-6 shadow-xl w-full">
+        {/* Piece Rate Entry Form (Pinned on desktop) */}
+        <div className="lg:col-span-1 lg:sticky lg:top-[88px] lg:max-h-[calc(100vh-105px)] lg:overflow-y-auto bg-[#18223c]/75 backdrop-blur-md border border-white/6 rounded-2xl p-6 shadow-xl w-full">
           <h3 className="text-lg font-semibold text-slate-100 mb-5 flex items-center gap-2">
             <DollarSign size={18} className="text-sky-400" />
             {editingId !== null ? 'পিস রেট সংশোধন করুন' : 'পিস রেট সেট করুন'}
@@ -717,9 +717,9 @@ export default function PieceRate({ token }) {
           {loading ? (
             <div className="text-slate-400 p-8 text-center bg-[#18223c]/75 rounded-2xl border border-white/6">পিস রেট ডাটা লোড হচ্ছে...</div>
           ) : (
-            <div className="border border-white/6 rounded-2xl overflow-hidden bg-[#18223c]/75 backdrop-blur-md overflow-x-auto shadow-xl">
+            <div className="border border-white/6 rounded-2xl bg-[#18223c]/75 backdrop-blur-md overflow-auto lg:max-h-[calc(100vh-275px)] shadow-xl">
               <table className="w-full border-collapse text-left text-sm">
-                <thead>
+                <thead className="sticky top-0 z-10 bg-[#131b2e] shadow-sm">
                   <tr className="bg-[#131b2e] border-b border-white/6">
                     <th className="py-3 px-4 text-slate-300 font-semibold">ক্রমিক</th>
                     <th className="py-3 px-4 text-slate-300 font-semibold">সেকশন</th>
@@ -763,7 +763,7 @@ export default function PieceRate({ token }) {
                     </tr>
                   ) : (
                     filteredRates.map((item, index) => (
-                      <tr key={item.id} className="hover:bg-white/2 transition-colors">
+                      <tr key={item.id} className={`transition-colors ${editingId === item.id ? 'bg-sky-500/10' : 'hover:bg-white/2'}`}>
                         <td className="py-3.5 px-4 text-slate-400">{index + 1}</td>
                         <td className="py-3.5 px-4 font-semibold text-slate-200">{item.section_name || '—'}</td>
                         <td className="py-3.5 px-4">
