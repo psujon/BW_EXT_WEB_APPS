@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { FileText, Filter, Users, ShoppingBag, Gauge, ExternalLink, DollarSign, RotateCcw, ChevronDown, X, BarChart3, Tag } from 'lucide-react';
+import { FileText, Filter, Users, ShoppingBag, Gauge, ExternalLink, DollarSign, RotateCcw, ChevronDown, X, BarChart3, Tag, FileSpreadsheet, Download } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 // Type & Select (Searchable Combobox) for Card No
@@ -126,6 +126,7 @@ export default function ReportPage({ token }) {
   const [selectedCardNo, setSelectedCardNo] = useState('All');
   const [startDate, setStartDate] = useState(getFirstDayOfCurrentMonth);
   const [endDate, setEndDate] = useState(getTodayDate);
+  const [downloadingExcel, setDownloadingExcel] = useState(false);
 
   useEffect(() => {
     fetchOptions();
@@ -250,6 +251,56 @@ export default function ReportPage({ token }) {
     const pdfWin = window.open(pdfUrl, '_blank');
     if (!pdfWin) toast.error('পপ-আপ উইন্ডো ব্লক করা আছে! দয়া করে ব্রাউজারে পপ-আপ অনুমতি দিন।');
     else toast.success('বায়ার অর্ডার PDF রিপোর্ট অন্য ট্যাবে চালু করা হয়েছে!');
+  };
+
+  // 7. Section & Date-wise Card Total Production Wages Excel (.xlsx) Download
+  const handleDownloadWagesExcel = async () => {
+    if (!startDate || !endDate) {
+      toast.error('দয়া করে তারিখ (হতে) এবং তারিখ (পর্যন্ত) সিলেক্ট করুন!');
+      return;
+    }
+
+    setDownloadingExcel(true);
+    try {
+      const params = new URLSearchParams();
+      if (selectedSection !== 'All') params.append('section_id', selectedSection);
+      if (selectedCardNo !== 'All') params.append('search', selectedCardNo);
+      if (startDate) params.append('startDate', startDate);
+      if (endDate) params.append('endDate', endDate);
+
+      const res = await fetch(`/api/reports/excel/wages-summary?${params.toString()}`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+
+      if (!res.ok) {
+        let errMsg = 'এক্সেল ডাউনলোড করতে সমস্যা হয়েছে!';
+        try {
+          const errData = await res.json();
+          if (errData?.message) errMsg = errData.message;
+        } catch (_) { }
+        throw new Error(errMsg);
+      }
+
+      const blob = await res.blob();
+      const contentDisposition = res.headers.get('Content-Disposition') || '';
+      const filenameMatch = contentDisposition.match(/filename="?([^"]+)"?/i);
+      const filename = filenameMatch ? filenameMatch[1] : `Production_Wages_${startDate}_to_${endDate}.xlsx`;
+
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', filename);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+
+      toast.success('এক্সেল (.xlsx) ফাইল সফলভাবে ডাউনলোড হয়েছে!');
+    } catch (err) {
+      toast.error(err.message || 'এক্সেল ডাউনলোড ব্যর্থ হয়েছে!');
+    } finally {
+      setDownloadingExcel(false);
+    }
   };
 
   return (
@@ -435,6 +486,29 @@ export default function ReportPage({ token }) {
             >
               <ShoppingBag size={15} />
               <span>বায়ার অর্ডার PDF</span>
+            </button>
+          </div>
+
+          {/* Card 7: Section & Date-wise Wages Excel Export (.xlsx) */}
+          <div className="bg-[#18223c]/75 backdrop-blur-md border border-emerald-500/20 hover:border-emerald-500/40 rounded-2xl p-5 shadow-xl transition-all flex flex-col justify-between space-y-4">
+            <div className="space-y-2">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
+                <FileSpreadsheet size={22} />
+              </div>
+              <h4 className="text-base font-bold text-slate-100">প্রোডাকশন এমাউন্ট Excel</h4>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                সেকশন ও ডেট ওয়াইজ কার্ড ভিত্তিক মোট প্রোডাকশন এমাউন্ট (.xlsx)
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleDownloadWagesExcel}
+              disabled={downloadingExcel}
+              className="w-full bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-500 hover:to-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold py-2.5 px-4 rounded-xl shadow-lg shadow-emerald-500/15 transition-all cursor-pointer text-xs flex items-center justify-center gap-2"
+            >
+              <Download size={15} />
+              <span>{downloadingExcel ? 'ডাউনলোড হচ্ছে...' : 'এক্সেল ফাইল ডাউনলোড (.xlsx)'}</span>
             </button>
           </div>
         </div>

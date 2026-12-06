@@ -1,4 +1,10 @@
 const { prisma } = require('../db');
+const { buildSingleSheetXlsx } = require('../utils/xlsxGenerator');
+
+const MONTH_NAMES_EN = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
 
 // Safe optional require of puppeteer
 let puppeteer = null;
@@ -727,6 +733,178 @@ exports.generateMonthlyProductionPdf = async (req, res) => {
   }
 };
 
+/**
+ * Compute section & date range worker wages grouped by worker (card_no) and (section, style, process, color).
+ * Shared by Monthly Wages PDF and Wages Excel export so totals always stay consistent.
+ */
+const computeWorkerWagesSummary = async ({ section_id, style_id, startDate, endDate, cardFilter }) => {
+  const where = {};
+  if (section_id && section_id !== 'All') where.section_id = parseInt(section_id);
+  if (style_id && style_id !== 'All') where.style_id = parseInt(style_id);
+  if (startDate || endDate) {
+    where.production_date = {};
+    if (startDate) where.production_date.gte = new Date(`${startDate}T00:00:00.000Z`);
+    if (endDate) where.production_date.lte = new Date(`${endDate}T23:59:59.999Z`);
+  }
+
+  const [list, allEmployees] = await Promise.all([
+    prisma.production.findMany({
+      where,
+      include: {
+        section: { select: { name: true } },
+        style: { select: { style_no: true, buyer: { select: { name: true } } } },
+        process: { select: { process_name: true } },
+        color: { select: { color_name: true } }
+      },
+      orderBy: [
+        { production_date: 'asc' },
+        { id: 'asc' }
+      ]
+    }),
+    prisma.employee.findMany()
+  ]);
+
+  const empById = new Map(allEmployees.map(e => [e.id, e]));
+  const empByCard = new Map(allEmployees.map(e => [String(e.card_no).toLowerCase(), e]));
+
+  const resolveEmp = (cardNoVal) => {
+    let matched = null;
+    const parsedId = parseInt(cardNoVal);
+    if (!isNaN(parsedId) && empById.has(parsedId)) {
+      matched = empById.get(parsedId);
+    } else if (empByCard.has(String(cardNoVal).toLowerCase())) {
+      matched = empByCard.get(String(cardNoVal).toLowerCase());
+    }
+    return {
+      empId: matched ? matched.id : parsedId,
+      cardNo: matched ? matched.card_no : String(cardNoVal || '—'),
+      name: matched ? (matched.name || 'Worker') : 'Worker'
+    };
+  };
+
+  let filteredList = list;
+  if (cardFilter && cardFilter !== 'All') {
+    const q = cardFilter.trim().toLowerCase();
+    filteredList = list.filter(item => {
+      const emp = resolveEmp(item.card_no);
+      return emp.cardNo.toLowerCase().includes(q) ||
+        String(emp.empId) === q ||
+        emp.name.toLowerCase().includes(q);
+    });
+  }
+
+  const refDateStr = startDate || endDate;
+  let targetYear;
+  let targetMonth;
+  if (refDateStr && /^\d{4}-\d{2}-\d{2}/.test(refDateStr)) {
+    const [y, m] = refDateStr.split('-').map(Number);
+    targetYear = y;
+    targetMonth = m - 1;
+  } else {
+    const d = list[0]?.production_date ? new Date(list[0].production_date) : new Date();
+    targetYear = d.getUTCFullYear();
+    targetMonth = d.getUTCMonth();
+  }
+
+  const startOfTargetMonth = new Date(Date.UTC(targetYear, targetMonth, 1, 0, 0, 0, 0));
+  const endOfTargetMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0, 23, 59, 59, 999));
+
+  const pieceRates = await prisma.pieceRate.findMany({
+    where: {
+      effective_date: {
+        gte: startOfTargetMonth,
+        lte: endOfTargetMonth
+      }
+    },
+    orderBy: [
+      { effective_date: 'desc' },
+      { id: 'desc' }
+    ]
+  });
+
+  let sectionName = 'All Sections';
+  if (section_id && section_id !== 'All') {
+    const targetSec = await prisma.section.findUnique({ where: { id: parseInt(section_id) } });
+    sectionName = targetSec ? targetSec.name : 'Auto Winding';
+  } else if (list[0]?.section?.name && !section_id) {
+    sectionName = list[0].section.name;
+  }
+
+  const workerMap = new Map();
+  filteredList.forEach(item => {
+    const emp = resolveEmp(item.card_no);
+    const workerKey = emp.empId ? `id_${emp.empId}` : `card_${emp.cardNo}`;
+    if (!workerMap.has(workerKey)) {
+      workerMap.set(workerKey, {
+        workerKey,
+        empCardNo: emp.cardNo,
+        empName: emp.name,
+        items: []
+      });
+    }
+    workerMap.get(workerKey).items.push(item);
+  });
+
+  const sortedWorkers = Array.from(workerMap.values()).sort((a, b) =>
+    a.empCardNo.localeCompare(b.empCardNo, undefined, { numeric: true, sensitivity: 'base' })
+  );
+
+  const workerSummaries = sortedWorkers.map(worker => {
+    const groupedWagesMap = new Map();
+    let totalPcs = 0;
+    let totalAmount = 0;
+
+    worker.items.forEach(item => {
+      const key = `${item.section_id}-${item.style_id}-${item.process_id}-${item.color_id}`;
+      const pr = pieceRates.find(r =>
+        r.section_id === item.section_id &&
+        r.style_id === item.style_id &&
+        r.process_id === item.process_id &&
+        r.color_id === item.color_id
+      );
+      const rate = (pr && pr.rate !== null && pr.rate !== undefined && !isNaN(Number(pr.rate)))
+        ? Number(pr.rate)
+        : 0.00;
+
+      if (!groupedWagesMap.has(key)) {
+        groupedWagesMap.set(key, {
+          styleNo: item.style?.style_no || '—',
+          processName: item.process?.process_name || '—',
+          colorName: item.color?.color_name || '—',
+          rate,
+          totalPcs: 0
+        });
+      }
+      groupedWagesMap.get(key).totalPcs += Number(item.quantity) || 0;
+    });
+
+    const lineItems = Array.from(groupedWagesMap.values()).map(g => {
+      const amount = g.totalPcs * g.rate;
+      totalPcs += g.totalPcs;
+      totalAmount += amount;
+      return { ...g, amount };
+    });
+
+    return {
+      workerKey: worker.workerKey,
+      empCardNo: worker.empCardNo,
+      empName: worker.empName,
+      lineItems,
+      totalPcs,
+      totalAmount
+    };
+  });
+
+  return {
+    allEmployees,
+    list,
+    sectionName,
+    targetYear,
+    targetMonth,
+    workerSummaries
+  };
+};
+
 // 4. Monthly Production Wages Sheet Puppeteer PDF Exporter (Matching Image-3)
 exports.generateMonthlyWagesPdf = async (req, res) => {
   let browser = null;
@@ -737,113 +915,25 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
     const companyName = companyProfile?.company_name || 'Best Wool Sweaters Ltd. (Ext. & Warehouse)';
     const companyAddress = companyProfile?.address || 'Surabari, Kashimpur, Gazipur.';
 
-    const where = {};
-    if (section_id && section_id !== 'All') where.section_id = parseInt(section_id);
-    if (style_id && style_id !== 'All') where.style_id = parseInt(style_id);
-    if (startDate || endDate) {
-      where.production_date = {};
-      if (startDate) where.production_date.gte = new Date(startDate);
-      if (endDate) where.production_date.lte = new Date(`${endDate}T23:59:59.999Z`);
-    }
-
-    const [list, allEmployees] = await Promise.all([
-      prisma.production.findMany({
-        where,
-        include: {
-          section: { select: { name: true } },
-          style: { select: { style_no: true, buyer: { select: { name: true } } } },
-          process: { select: { process_name: true } },
-          color: { select: { color_name: true } }
-        },
-        orderBy: [
-          { production_date: 'asc' },
-          { id: 'asc' }
-        ]
-      }),
-      prisma.employee.findMany()
-    ]);
-
-    const empById = new Map(allEmployees.map(e => [e.id, e]));
-    const empByCard = new Map(allEmployees.map(e => [String(e.card_no).toLowerCase(), e]));
-
-    const resolveEmp = (cardNoVal) => {
-      let matched = null;
-      const parsedId = parseInt(cardNoVal);
-      if (!isNaN(parsedId) && empById.has(parsedId)) {
-        matched = empById.get(parsedId);
-      } else if (empByCard.has(String(cardNoVal).toLowerCase())) {
-        matched = empByCard.get(String(cardNoVal).toLowerCase());
-      }
-      return {
-        empId: matched ? matched.id : parsedId,
-        cardNo: matched ? matched.card_no : String(cardNoVal || '—'),
-        name: matched ? (matched.name || 'Worker') : 'Worker'
-      };
-    };
-
     const cardFilter = search || card_no;
-    let filteredList = list;
-    if (cardFilter && cardFilter !== 'All') {
-      const q = cardFilter.trim().toLowerCase();
-      filteredList = list.filter(item => {
-        const emp = resolveEmp(item.card_no);
-        return emp.cardNo.toLowerCase().includes(q) ||
-          String(emp.empId) === q ||
-          emp.name.toLowerCase().includes(q);
-      });
-    }
+    const {
+      allEmployees,
+      list,
+      sectionName: resolvedSectionName,
+      targetYear,
+      targetMonth,
+      workerSummaries
+    } = await computeWorkerWagesSummary({ section_id, style_id, startDate, endDate, cardFilter });
 
-    // Determine target month from date filter (startDate or endDate or first record's date)
-    const filterDate = startDate
-      ? new Date(startDate)
-      : (endDate ? new Date(endDate) : (list[0]?.production_date ? new Date(list[0].production_date) : new Date()));
-    const targetYear = filterDate.getFullYear();
-    const targetMonth = filterDate.getMonth();
+    const sectionName = (section_id && section_id !== 'All')
+      ? resolvedSectionName
+      : (list[0]?.section?.name || 'Auto Winding');
 
-    const startOfTargetMonth = new Date(Date.UTC(targetYear, targetMonth, 1, 0, 0, 0, 0));
-    const endOfTargetMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0, 23, 59, 59, 999));
+    const filterDate = new Date(Date.UTC(targetYear, targetMonth, 1));
+    const monthStr = filterDate.toLocaleString('default', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-    // Fetch piece rates for the target month according to the date filter
-    const pieceRates = await prisma.pieceRate.findMany({
-      where: {
-        effective_date: {
-          gte: startOfTargetMonth,
-          lte: endOfTargetMonth
-        }
-      },
-      orderBy: [
-        { effective_date: 'desc' },
-        { id: 'desc' }
-      ]
-    });
-
-    let sectionName = 'Auto Winding';
-    if (section_id && section_id !== 'All') {
-      const targetSec = await prisma.section.findUnique({ where: { id: parseInt(section_id) } });
-      if (targetSec) sectionName = targetSec.name;
-    } else if (list[0]?.section?.name) {
-      sectionName = list[0].section.name;
-    }
-
-    const monthStr = filterDate.toLocaleString('default', { month: 'long', year: 'numeric' });
-
-    // Group records by worker (Card No)
-    const workerMap = new Map();
-    filteredList.forEach(item => {
-      const emp = resolveEmp(item.card_no);
-      const workerKey = emp.empId ? `id_${emp.empId}` : `card_${emp.cardNo}`;
-      if (!workerMap.has(workerKey)) {
-        workerMap.set(workerKey, {
-          workerKey,
-          empCardNo: emp.cardNo,
-          empName: emp.name,
-          items: []
-        });
-      }
-      workerMap.get(workerKey).items.push(item);
-    });
-
-    if (workerMap.size === 0) {
+    const workerList = [...workerSummaries];
+    if (workerList.length === 0) {
       if (cardFilter && cardFilter !== 'All') {
         const q = cardFilter.trim().toLowerCase();
         const singleEmp = allEmployees.find(e =>
@@ -851,65 +941,33 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
           e.card_no.toLowerCase() === q ||
           e.card_no.toLowerCase().includes(q)
         );
-        workerMap.set('single', {
+        workerList.push({
           workerKey: 'single',
           empCardNo: singleEmp ? singleEmp.card_no : cardFilter,
           empName: singleEmp ? (singleEmp.name || 'Worker') : 'Worker',
-          items: []
+          lineItems: [],
+          totalPcs: 0,
+          totalAmount: 0
         });
       } else {
-        workerMap.set('empty', {
+        workerList.push({
           workerKey: 'empty',
           empCardNo: '—',
           empName: '—',
-          items: []
+          lineItems: [],
+          totalPcs: 0,
+          totalAmount: 0
         });
       }
     }
 
-    const workerList = Array.from(workerMap.values()).sort((a, b) =>
-      a.empCardNo.localeCompare(b.empCardNo, undefined, { numeric: true, sensitivity: 'base' })
-    );
-
     const sheetsHtml = workerList.map((worker, pageIdx) => {
-      // Group this worker's production entries by (Style, Process, Color)
-      const groupedWagesMap = new Map();
-      let workerTotalPcs = 0;
-      let workerTotalAmount = 0;
-
-      worker.items.forEach(item => {
-        const key = `${item.style_id}-${item.process_id}-${item.color_id}`;
-        // Find piece rate in the filtered month; if none found, default to 0
-        const pr = pieceRates.find(r =>
-          r.section_id === item.section_id &&
-          r.style_id === item.style_id &&
-          r.process_id === item.process_id &&
-          r.color_id === item.color_id
-        );
-        const rate = (pr && pr.rate !== null && pr.rate !== undefined && !isNaN(Number(pr.rate)))
-          ? Number(pr.rate)
-          : 0.00;
-
-        if (!groupedWagesMap.has(key)) {
-          groupedWagesMap.set(key, {
-            styleNo: item.style?.style_no || '—',
-            processName: item.process?.process_name || '—',
-            colorName: item.color?.color_name || '—',
-            rate: rate,
-            totalPcs: 0
-          });
-        }
-
-        const existing = groupedWagesMap.get(key);
-        existing.totalPcs += Number(item.quantity) || 0;
-      });
-
-      const groupedWagesList = Array.from(groupedWagesMap.values());
+      const workerTotalPcs = worker.totalPcs;
+      const workerTotalAmount = worker.totalAmount;
+      const groupedWagesList = worker.lineItems;
 
       const rowsHtml = groupedWagesList.length > 0 ? groupedWagesList.map((item) => {
-        const amount = item.totalPcs * item.rate;
-        workerTotalPcs += item.totalPcs;
-        workerTotalAmount += amount;
+        const amount = item.amount;
 
         return `
           <tr>
@@ -1867,6 +1925,71 @@ exports.getProductionReport = async (req, res) => {
   } catch (err) {
     console.error('Error generating production report:', err);
     res.status(500).json({ message: err.message });
+  }
+};
+
+// 4B. Section & Date-wise Card Total Production Wages Excel (.xlsx) Exporter
+exports.exportWagesExcel = async (req, res) => {
+  try {
+    const { section_id, style_id, startDate, endDate, search, card_no } = req.query;
+    const cardFilter = search || card_no;
+
+    const {
+      sectionName,
+      targetYear,
+      targetMonth,
+      workerSummaries
+    } = await computeWorkerWagesSummary({ section_id, style_id, startDate, endDate, cardFilter });
+
+    const activeWorkers = workerSummaries.filter(w => w.totalPcs > 0);
+    if (activeWorkers.length === 0) {
+      return res.status(404).json({
+        message: 'নির্বাচিত সেকশন ও তারিখে কোনো প্রোডাকশন ডাটা পাওয়া যায়নি!'
+      });
+    }
+
+    const salaryMonthNum = targetMonth + 1;
+    const monthEn = MONTH_NAMES_EN[targetMonth] || String(salaryMonthNum);
+    const shortYear = String(targetYear).slice(-2);
+    const remarks = `Production-${monthEn}-${shortYear}`;
+
+    const headers = [
+      'Card No',
+      'Name',
+      'Amount',
+      'Salary Year',
+      'Salary Month',
+      'Remarks'
+    ];
+
+    const rows = activeWorkers.map(w => [
+      String(w.empCardNo),
+      String(w.empName),
+      Number(w.totalAmount.toFixed(2)),
+      targetYear,
+      salaryMonthNum,
+      remarks
+    ]);
+
+    const xlsxBuffer = buildSingleSheetXlsx({
+      sheetName: 'Production Wages',
+      headers,
+      rows,
+      colWidths: [16, 30, 16, 15, 15, 28],
+      cellStyles: [0, 0, 2, 3, 3, 0]
+    });
+
+    const safeSectionSlug = sectionName.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Section';
+    const monthPadded = String(salaryMonthNum).padStart(2, '0');
+    const filename = `Production_Wages_${safeSectionSlug}_${targetYear}_${monthPadded}.xlsx`;
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', xlsxBuffer.length);
+    return res.end(xlsxBuffer);
+  } catch (err) {
+    console.error('Error exporting wages Excel:', err);
+    return res.status(500).json({ message: 'এক্সেল ফাইল তৈরি করতে সমস্যা হয়েছে: ' + err.message });
   }
 };
 
