@@ -26,6 +26,8 @@ export default function DashboardLayout({
     if (segment === 'database-backup') return 'database_backup';
     if (segment === 'company-profile') return 'company_profile';
     if (segment === 'employee-info') return 'employee_info';
+    if (segment === 'salary-process') return 'salary_process';
+    if (segment === 'salary-sheets') return 'salary_sheets';
     return segment;
   };
 
@@ -41,6 +43,8 @@ export default function DashboardLayout({
     buyer_order_info: { title: 'বায়ার অর্ডার ইনফো', subtitle: 'পারচেজ অর্ডার (PO) কন্ট্রোল' },
     yarn_challan: { title: 'সুতা চালান ট্র্যাকিং', subtitle: 'সুতা সংগ্রহ ও ইনভেন্টরি লগ' },
     employee_info: { title: 'ইমপ্লয়ী ইনফরমেশন', subtitle: 'এক্টিভ কর্মকর্তা/কর্মচারীদের তালিকা ও ফাইল প্রোফাইল' },
+    salary_process: { title: 'স্যালারী প্রসেস (Salary Process)', subtitle: 'সেকশন, ব্লক ও তারিখ অনুযায়ী প্রোডাকশন থেকে স্যালারী প্রসেস' },
+    salary_sheets: { title: 'স্যালারী শিট তালিকা (Salary Sheets)', subtitle: 'প্রসেসকৃত সেকশন ও ব্লক ভিত্তিক স্যালারী শিট, পে-স্লিপ ও এক্সেল' },
     production_entry: { title: 'ডেইলি প্রোডাকশন এন্ট্রি', subtitle: 'ফ্লোর থেকে দৈনিক কাজের বিবরণী সংরক্ষণ' },
     production_show: { title: 'প্রোডাকশন রিপোর্ট শো', subtitle: 'উৎপাদিত পণ্যের সার্বিক হিসেব' },
     user: { title: 'ইউজার সেটিংস', subtitle: 'সিস্টেম অ্যাক্সেস অ্যাকাউন্টসমূহ' },

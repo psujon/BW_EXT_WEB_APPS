@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { FileText, Filter, Users, ShoppingBag, Gauge, ExternalLink, DollarSign, RotateCcw, ChevronDown, X, BarChart3, Tag, FileSpreadsheet, Download } from 'lucide-react';
+import { FileText, Filter, Users, ShoppingBag, Gauge, ExternalLink, DollarSign, RotateCcw, ChevronDown, X, BarChart3, Tag, FileSpreadsheet, Download, Banknote } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 // Type & Select (Searchable Combobox) for Card No
@@ -303,6 +303,23 @@ export default function ReportPage({ token }) {
     }
   };
 
+  // 8. Section-wise Salary Summary Report Print / PDF
+  const handleOpenSectionSalarySummaryPdf = () => {
+    if (!startDate || !endDate) {
+      toast.error('দয়া করে তারিখ (হতে) এবং তারিখ (পর্যন্ত) সিলেক্ট করুন!');
+      return;
+    }
+    const params = new URLSearchParams();
+    params.append('token', token);
+    if (selectedSection !== 'All') params.append('section_id', selectedSection);
+    params.append('startDate', startDate);
+    params.append('endDate', endDate);
+    const pdfUrl = `/api/salary/section-summary/pdf?${params.toString()}`;
+    const pdfWin = window.open(pdfUrl, '_blank');
+    if (!pdfWin) toast.error('পপ-আপ উইন্ডো ব্লক করা আছে! দয়া করে ব্রাউজারে পপ-আপ অনুমতি দিন।');
+    else toast.success('সেকশন স্যালারী সামারী রিপোর্ট অন্য ট্যাবে চালু করা হয়েছে!');
+  };
+
   return (
     <div className="space-y-6">
       
@@ -509,6 +526,28 @@ export default function ReportPage({ token }) {
             >
               <Download size={15} />
               <span>{downloadingExcel ? 'ডাউনলোড হচ্ছে...' : 'এক্সেল ফাইল ডাউনলোড (.xlsx)'}</span>
+            </button>
+          </div>
+
+          {/* Card 8: Section-wise Salary Summary Report PDF */}
+          <div className="bg-[#18223c]/75 backdrop-blur-md border border-teal-500/20 hover:border-teal-500/40 rounded-2xl p-5 shadow-xl transition-all flex flex-col justify-between space-y-4">
+            <div className="space-y-2">
+              <div className="w-10 h-10 rounded-xl bg-teal-500/15 text-teal-400 flex items-center justify-center">
+                <Banknote size={22} />
+              </div>
+              <h4 className="text-base font-bold text-slate-100">সেকশন স্যালারী সামারী</h4>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                তারিখ অনুযায়ী প্রতিটি সেকশনের মোট ওয়ার্কার, পিস ও স্যালারী সামারী প্রিন্ট রিপোর্ট
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleOpenSectionSalarySummaryPdf}
+              className="w-full bg-gradient-to-r from-teal-500 to-cyan-600 hover:from-teal-400 hover:to-cyan-500 text-white font-bold py-2.5 px-4 rounded-xl shadow-lg shadow-teal-500/15 transition-all cursor-pointer text-xs flex items-center justify-center gap-2"
+            >
+              <Banknote size={15} />
+              <span>স্যালারী সামারী প্রিন্ট / PDF</span>
             </button>
           </div>
         </div>

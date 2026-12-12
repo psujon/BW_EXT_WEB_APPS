@@ -21,6 +21,7 @@ export default function EmployeeInfo({ token }) {
   const [designation, setDesignation] = useState('');
   const [joinDate, setJoinDate] = useState(getTodayDateString());
   const [sectionId, setSectionId] = useState('');
+  const [block, setBlock] = useState('Nil');
 
   const [editingId, setEditingId] = useState(null);
 
@@ -41,7 +42,8 @@ export default function EmployeeInfo({ token }) {
       (emp.card_no && emp.card_no.toLowerCase().includes(q)) ||
       (emp.name && emp.name.toLowerCase().includes(q)) ||
       (emp.designation && emp.designation.toLowerCase().includes(q)) ||
-      (emp.section_name && emp.section_name.toLowerCase().includes(q))
+      (emp.section_name && emp.section_name.toLowerCase().includes(q)) ||
+      (emp.block && emp.block.toLowerCase().includes(q))
     );
   });
 
@@ -202,7 +204,8 @@ export default function EmployeeInfo({ token }) {
       name,
       designation,
       join_date: joinDate,
-      section_id: parseInt(sectionId)
+      section_id: parseInt(sectionId),
+      block: block.trim() || 'Nil'
     };
 
     if (editingId !== null) {
@@ -255,6 +258,7 @@ export default function EmployeeInfo({ token }) {
     setDesignation('');
     setJoinDate(getTodayDateString());
     setSectionId('');
+    setBlock('Nil');
   };
 
   const handleEdit = (item) => {
@@ -263,6 +267,7 @@ export default function EmployeeInfo({ token }) {
     setName(item.name || '');
     setDesignation(item.designation || '');
     setSectionId(item.section_id || '');
+    setBlock(item.block || 'Nil');
 
     if (item.join_date) {
       const dbDate = new Date(item.join_date);
@@ -376,6 +381,17 @@ export default function EmployeeInfo({ token }) {
             </div>
 
             <div>
+              <label className="block text-sm font-medium text-slate-300 mb-1.5">ব্লক (Block)</label>
+              <input
+                type="text"
+                className="w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors"
+                value={block}
+                onChange={(e) => setBlock(e.target.value)}
+                placeholder="যেমন: Block-A বা Nil"
+              />
+            </div>
+
+            <div>
               <label className="block text-sm font-medium text-slate-300 mb-1.5">জয়েনিং ডেট (Join Date) *</label>
               <input
                 type="date"
@@ -449,6 +465,7 @@ export default function EmployeeInfo({ token }) {
                     <th className="py-3 px-4 text-slate-300 font-semibold">নাম</th>
                     <th className="py-3 px-4 text-slate-300 font-semibold">পদবী</th>
                     <th className="py-3 px-4 text-slate-300 font-semibold">সেকশন</th>
+                    <th className="py-3 px-4 text-slate-300 font-semibold">ব্লক</th>
                     <th className="py-3 px-4 text-slate-300 font-semibold">জয়েন ডেট</th>
                     <th className="py-3 px-4 text-slate-300 font-semibold text-center">অ্যাকশন</th>
                   </tr>
@@ -456,7 +473,7 @@ export default function EmployeeInfo({ token }) {
                 <tbody className="divide-y divide-white/6">
                   {filteredEmployees.length === 0 ? (
                     <tr>
-                      <td colSpan="7" className="text-center py-10 text-slate-400 space-y-2">
+                      <td colSpan="8" className="text-center py-10 text-slate-400 space-y-2">
                         <div>কোন ইমপ্লয়ী রেকর্ড খুঁজে পাওয়া যায়নি</div>
                         {tableSearchQuery && (
                           <button
@@ -481,6 +498,11 @@ export default function EmployeeInfo({ token }) {
                         <td className="py-3.5 px-4 font-semibold text-slate-200">{emp.name}</td>
                         <td className="py-3.5 px-4 text-slate-300">{emp.designation}</td>
                         <td className="py-3.5 px-4 text-sky-400 font-medium">{emp.section_name || '—'}</td>
+                        <td className="py-3.5 px-4">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-violet-500/10 text-violet-300 border border-violet-500/20">
+                            {emp.block || 'Nil'}
+                          </span>
+                        </td>
                         <td className="py-3.5 px-4 text-slate-400">
                           {emp.join_date ? new Date(emp.join_date).toLocaleDateString() : '—'}
                         </td>

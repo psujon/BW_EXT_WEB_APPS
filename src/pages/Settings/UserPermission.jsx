@@ -94,6 +94,7 @@ export default function UserPermission({ token }) {
     { key: 'production_entry', label: 'Production Entry (প্রোডাকশন এন্ট্রি)' },
     { key: 'production_show', label: 'Production Show (প্রোডাকশন শো)' },
     { key: 'employee_info', label: 'Employee Info (ইমপ্লয়ী ইনফো)' },
+    { key: 'salary', label: 'Salary Process & Sheet (স্যালারী মেনু)' },
     { key: 'pending_buyer_order', label: 'Pending Approval - Buyer Order (বায়ার অর্ডার পেন্ডিং)' },
     { key: 'pending_rewinding', label: 'Pending Approval - Re-Winding (রি-ওয়াইন্ডিং পেন্ডিং)' },
     { key: 'reports', label: 'Reports Panel - Employee List (রিপোর্টস - এমপ্লয়ী লিস্ট)' },

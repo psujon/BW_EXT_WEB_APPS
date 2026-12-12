@@ -1,17 +1,37 @@
 const { prisma } = require('../db');
+const { ensureSalarySchema } = require('../services/ensureSalarySchema');
+
+const normalizeBlock = (val) => {
+  const s = val !== undefined && val !== null ? String(val).trim() : '';
+  return s || 'Nil';
+};
+
+const setEmployeeBlockSafe = async (empId, blockVal) => {
+  await ensureSalarySchema();
+  await prisma.$executeRaw`UPDATE employees SET block = ${normalizeBlock(blockVal)} WHERE id = ${empId}`;
+};
 
 exports.getAllActive = async (req, res) => {
   try {
-    const list = await prisma.employee.findMany({
-      where: { status: 'Active' },
-      include: {
-        section: { select: { name: true, code: true } }
-      },
-      orderBy: { id: 'desc' }
-    });
+    await ensureSalarySchema();
+    const [list, blockRows] = await Promise.all([
+      prisma.employee.findMany({
+        where: { status: 'Active' },
+        include: {
+          section: { select: { name: true, code: true } }
+        },
+        orderBy: { id: 'desc' }
+      }),
+      prisma.$queryRawUnsafe(`SELECT id, block FROM employees WHERE status = 'Active'`)
+    ]);
+
+    const blockMap = new Map(
+      (Array.isArray(blockRows) ? blockRows : []).map(r => [Number(r.id), normalizeBlock(r.block)])
+    );
 
     const result = list.map(emp => ({
       ...emp,
+      block: blockMap.get(emp.id) || normalizeBlock(emp.block),
       section_name: emp.section?.name || null,
       section_code: emp.section?.code || null,
       section: undefined
@@ -25,7 +45,7 @@ exports.getAllActive = async (req, res) => {
 };
 
 exports.create = async (req, res) => {
-  const { card_no, name, designation, join_date, section_id, section_name, section_code } = req.body;
+  const { card_no, name, designation, join_date, section_id, section_name, section_code, block } = req.body;
   const userId = req.user ? req.user.id : null;
 
   if (!card_no || !name || !designation || !join_date) {
@@ -98,8 +118,12 @@ exports.create = async (req, res) => {
       });
     }
 
+    const finalBlock = normalizeBlock(block);
+    await setEmployeeBlockSafe(employee.id, finalBlock);
+
     const result = {
       ...employee,
+      block: finalBlock,
       section_name: employee.section?.name || null,
       section_code: employee.section?.code || null,
       section: undefined
@@ -114,7 +138,7 @@ exports.create = async (req, res) => {
 
 exports.update = async (req, res) => {
   const { id } = req.params;
-  const { card_no, name, designation, join_date, section_id, status } = req.body;
+  const { card_no, name, designation, join_date, section_id, status, block } = req.body;
   const userId = req.user ? req.user.id : null;
 
   try {
@@ -132,7 +156,11 @@ exports.update = async (req, res) => {
       }
     });
 
-    res.json(employee);
+    if (block !== undefined) {
+      await setEmployeeBlockSafe(employee.id, block);
+    }
+
+    res.json({ ...employee, block: block !== undefined ? normalizeBlock(block) : normalizeBlock(employee.block) });
   } catch (err) {
     console.error('Error updating employee:', err);
     res.status(500).json({ message: err.message });

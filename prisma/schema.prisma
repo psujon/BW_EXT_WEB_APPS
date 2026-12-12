@@ -95,19 +95,20 @@ model Style {
 }
 
 model Section {
-  id             Int           @id @default(autoincrement())
-  name           String        @db.VarChar(100)
-  code           String        @db.VarChar(50)
-  status         String        @default("Active") @db.VarChar(50)
-  processed_by   Int?
-  processed_date DateTime?     @default(now())
-  processes      Process[]
-  colors         Color[]
-  pieceRates     PieceRate[]
-  buyerOrders    BuyerOrder[]
-  yarnChallans   YarnChallan[]
-  productions    Production[]
-  employees      Employee[]
+  id              Int             @id @default(autoincrement())
+  name            String          @db.VarChar(100)
+  code            String          @db.VarChar(50)
+  status          String          @default("Active") @db.VarChar(50)
+  processed_by    Int?
+  processed_date  DateTime?       @default(now())
+  processes       Process[]
+  colors          Color[]
+  pieceRates      PieceRate[]
+  buyerOrders     BuyerOrder[]
+  yarnChallans    YarnChallan[]
+  productions     Production[]
+  employees       Employee[]
+  salaryProcesses SalaryProcess[]
 
   @@map("sections")
 }
@@ -236,6 +237,7 @@ model Employee {
   designation    String    @db.VarChar(100)
   join_date      DateTime  @db.Date
   section_id     Int
+  block          String?   @default("Nil") @db.VarChar(50)
   status         String    @default("Active") @db.VarChar(20)
   processed_by   Int?
   processed_date DateTime? @default(now())
@@ -271,4 +273,54 @@ model RewindingRequest {
   buyerOrder         BuyerOrder @relation(fields: [buyer_order_id], references: [id], onDelete: Cascade)
 
   @@map("rewinding_requests")
+}
+
+model SalaryProcess {
+  id              Int            @id @default(autoincrement())
+  section_id      Int?
+  section_name    String         @db.VarChar(100)
+  block           String         @default("All") @db.VarChar(50)
+  from_date       DateTime       @db.Date
+  to_date         DateTime       @db.Date
+  salary_year     Int
+  salary_month    Int
+  total_workers   Int            @default(0)
+  total_pcs       Decimal        @default(0) @db.Decimal(14, 2)
+  total_prod_wage Decimal        @default(0) @db.Decimal(14, 2)
+  total_gross_pay Decimal        @default(0) @db.Decimal(14, 2)
+  total_net_pay   Decimal        @default(0) @db.Decimal(14, 2)
+  status          String         @default("Processed") @db.VarChar(30)
+  remarks         String?        @db.VarChar(255)
+  processed_by    Int?
+  processed_date  DateTime       @default(now())
+  section         Section?       @relation(fields: [section_id], references: [id], onDelete: SetNull)
+  details         SalaryDetail[]
+
+  @@map("salary_processes")
+}
+
+model SalaryDetail {
+  id                Int           @id @default(autoincrement())
+  salary_process_id Int
+  employee_id       Int?
+  card_no           String        @db.VarChar(50)
+  employee_name     String        @db.VarChar(120)
+  designation       String?       @db.VarChar(100)
+  section_name      String?       @db.VarChar(100)
+  block             String?       @default("Nil") @db.VarChar(50)
+  join_date         DateTime?     @db.Date
+  total_pcs         Decimal       @default(0) @db.Decimal(12, 2)
+  prod_wage         Decimal       @default(0) @db.Decimal(12, 2)
+  attendance_days   Int           @default(0)
+  attn_bonus        Decimal       @default(0) @db.Decimal(12, 2)
+  prod_bonus        Decimal       @default(0) @db.Decimal(12, 2)
+  no_work           Decimal       @default(0) @db.Decimal(12, 2)
+  min_wages_adj     Decimal       @default(0) @db.Decimal(12, 2)
+  deduction         Decimal       @default(0) @db.Decimal(12, 2)
+  gross_pay         Decimal       @default(0) @db.Decimal(12, 2)
+  net_pay           Decimal       @default(0) @db.Decimal(12, 2)
+  breakdown_json    String?       @db.LongText
+  salaryProcess     SalaryProcess @relation(fields: [salary_process_id], references: [id], onDelete: Cascade)
+
+  @@map("salary_details")
 }

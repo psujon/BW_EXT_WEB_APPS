@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { 
   Home, Layers, UserCheck, Bookmark, ListChecks, DollarSign, Truck, ShoppingBag,
-  Gauge, Edit3, Eye, Settings, Users, Lock, Database, ChevronDown, Palette, Building2, ChevronLeft, Clock, RefreshCw, FileText, BarChart2, KeyRound
+  Gauge, Edit3, Eye, Settings, Users, Lock, Database, ChevronDown, Palette, Building2, ChevronLeft, Clock, RefreshCw, FileText, BarChart2, KeyRound, Banknote, Calculator, ClipboardList
 } from 'lucide-react';
 
 export default function Sidebar({ permissions, user, sidebarOpen, setSidebarOpen }) {
@@ -12,6 +12,7 @@ export default function Sidebar({ permissions, user, sidebarOpen, setSidebarOpen
   const [openMenus, setOpenMenus] = useState({
     orderManagement: false,
     productionInfo: false,
+    salary: false,
     pendingApproval: false,
     reports: false,
     settings: false
@@ -25,6 +26,9 @@ export default function Sidebar({ permissions, user, sidebarOpen, setSidebarOpen
     }
     if (['/dashboard/production-entry', '/dashboard/production-show'].some(p => path.startsWith(p))) {
       setOpenMenus(prev => ({ ...prev, productionInfo: true }));
+    }
+    if (['/dashboard/salary-process', '/dashboard/salary-sheets'].some(p => path.startsWith(p))) {
+      setOpenMenus(prev => ({ ...prev, salary: true }));
     }
     if (['/dashboard/pending-buyer-order', '/dashboard/pending-rewinding'].some(p => path.startsWith(p))) {
       setOpenMenus(prev => ({ ...prev, pendingApproval: true }));
@@ -218,6 +222,40 @@ export default function Sidebar({ permissions, user, sidebarOpen, setSidebarOpen
             <UserCheck size={18} />
             <span>ইমপ্লয়ী ইনফো</span>
           </NavLink>
+        )}
+
+        {/* --- Salary Accordion Menu --- */}
+        {(permissions?.salary !== undefined ? !!permissions.salary : (user?.role === 'admin' || user?.role === 'operator')) && (
+          <div className="space-y-1">
+            <div 
+              className={getGroupHeaderClass(isGroupActive([
+                '/dashboard/salary-process', '/dashboard/salary-sheets'
+              ]))}
+              onClick={() => toggleMenu('salary')}
+            >
+              <span className="flex items-center gap-3">
+                <Banknote size={18} className="text-emerald-400" />
+                <span>স্যালারী (Salary)</span>
+              </span>
+              <ChevronDown 
+                size={16} 
+                className={`transition-transform duration-300 ${openMenus.salary ? 'rotate-180' : ''}`} 
+              />
+            </div>
+
+            <div className={`pl-4 space-y-1 overflow-hidden transition-all duration-300 ${
+              openMenus.salary ? 'max-h-96 py-1.5' : 'max-h-0'
+            }`}>
+              <NavLink to="/dashboard/salary-process" className={({ isActive }) => getMenuItemClass(isActive)}>
+                <Calculator size={16} />
+                <span>স্যালারী প্রসেস</span>
+              </NavLink>
+              <NavLink to="/dashboard/salary-sheets" className={({ isActive }) => getMenuItemClass(isActive)}>
+                <ClipboardList size={16} />
+                <span>স্যালারী শিট</span>
+              </NavLink>
+            </div>
+          </div>
         )}
 
         {/* --- Pending Approval Accordion --- */}
