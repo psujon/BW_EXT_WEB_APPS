@@ -7,7 +7,10 @@ let ensurePromise = null;
  * are DECIMAL(12, 2) in MySQL so fractional quantities (e.g. 6.12) work on any PC
  * without manually running `npx prisma db push`.
  */
-const ensureYarnChallanSchema = () => {
+const ensureYarnChallanSchema = (force = false) => {
+  if (force) {
+    ensurePromise = null;
+  }
   if (!ensurePromise) {
     ensurePromise = (async () => {
       try {

@@ -1,6 +1,7 @@
 const path = require('path');
 const fs = require('fs');
 const { prisma } = require('../db');
+const { ensureYarnChallanSchema } = require('../services/ensureYarnChallanSchema');
 
 const backupDir = path.join(__dirname, '../backups');
 
@@ -183,6 +184,9 @@ exports.restore = async (req, res) => {
     }
 
     await prisma.$executeRawUnsafe(`SET FOREIGN_KEY_CHECKS = 1;`);
+
+    // Re-apply decimal column upgrades in case an older backup had INT columns
+    await ensureYarnChallanSchema(true);
 
     res.json({ message: `"${filename}" ব্যাকআপ ডাটাবেজে সফলভাবে রিস্টোর করা হয়েছে!` });
   } catch (err) {
