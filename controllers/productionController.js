@@ -330,3 +330,133 @@ exports.delete = async (req, res) => {
     res.status(500).json({ message: err.message });
   }
 };
+
+// Check employee attendance ('P' or 'LT') for a specific date from external MSSQL server (10.10.54.200)
+exports.checkAttendance = async (req, res) => {
+  const sql = require('mssql');
+  const { card_no, work_date } = req.query;
+
+  if (!card_no || !String(card_no).trim() || !work_date || !String(work_date).trim()) {
+    return res.status(400).json({
+      present: false,
+      message: 'কার্ড নম্বর এবং তারিখ প্রদান করুন!'
+    });
+  }
+
+  const cardNo = String(card_no).trim();
+  const workDate = String(work_date).trim();
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(workDate)) {
+    return res.status(400).json({
+      present: false,
+      message: 'সঠিক তারিখ (YYYY-MM-DD) প্রদান করুন!'
+    });
+  }
+
+  const serverHost = process.env.MSSQL_SERVER || '10.10.54.200';
+  const serverPort = parseInt(process.env.MSSQL_PORT || '4368');
+  const dbUser = process.env.MSSQL_USER || 'sa';
+  const dbPassword = process.env.MSSQL_PASSWORD !== undefined ? process.env.MSSQL_PASSWORD : '';
+  const dbName = process.env.MSSQL_DATABASE || 'BH_LOCAL';
+
+  const configDirectPort = {
+    user: dbUser,
+    password: dbPassword,
+    server: serverHost,
+    port: serverPort,
+    database: dbName,
+    options: {
+      encrypt: false,
+      trustServerCertificate: true,
+      enableArithAbort: true
+    },
+    connectionTimeout: 10000,
+    requestTimeout: 15000
+  };
+
+  const configInstanceFallback = {
+    user: dbUser,
+    password: dbPassword,
+    server: serverHost,
+    database: dbName,
+    options: {
+      encrypt: false,
+      trustServerCertificate: true,
+      instanceName: process.env.MSSQL_INSTANCE || 'sql2012',
+      enableArithAbort: true
+    },
+    connectionTimeout: 10000,
+    requestTimeout: 15000
+  };
+
+  const attendanceQuery = `
+    SELECT emp_Attendance.att_status
+    FROM emp_Attendance
+    INNER JOIN emp_basic ON emp_Attendance.EMP_NO = emp_basic.emp_no
+    WHERE emp_basic.emp_id = @cardNo AND CAST(emp_Attendance.Work_date AS DATE) = @workDate
+  `;
+
+  let pool = null;
+
+  try {
+    let result = null;
+    try {
+      pool = await new sql.ConnectionPool(configDirectPort).connect();
+      result = await pool.request()
+        .input('cardNo', sql.VarChar, cardNo)
+        .input('workDate', sql.Date, workDate)
+        .query(attendanceQuery);
+    } catch (directErr) {
+      console.warn(`[AttendanceCheck] Direct port ${serverPort} failed: ${directErr.message}. Trying instance fallback...`);
+      if (pool) {
+        try { await pool.close(); } catch (_) {}
+        pool = null;
+      }
+      pool = await new sql.ConnectionPool(configInstanceFallback).connect();
+      result = await pool.request()
+        .input('cardNo', sql.VarChar, cardNo)
+        .input('workDate', sql.Date, workDate)
+        .query(attendanceQuery);
+    }
+
+    const rows = (result && result.recordset) ? result.recordset : [];
+    const statuses = rows
+      .map(r => (r.att_status ? String(r.att_status).trim().toUpperCase() : ''))
+      .filter(Boolean);
+
+    const validStatus = statuses.find(st => st === 'P' || st === 'LT') || null;
+    const isPresent = Boolean(validStatus);
+
+    if (isPresent) {
+      return res.json({
+        present: true,
+        status: validStatus,
+        card_no: cardNo,
+        work_date: workDate
+      });
+    }
+
+    return res.json({
+      present: false,
+      status: statuses[0] || null,
+      card_no: cardNo,
+      work_date: workDate,
+      message: 'এই কার্ড নং এর এই দিনের কোনো হাজিরা নেই । প্রথমে হাজিরা চেক করুন ।'
+    });
+  } catch (err) {
+    console.error('[AttendanceCheck] MSSQL error:', err);
+    return res.status(500).json({
+      present: false,
+      error: true,
+      message: `হাজিরা সার্ভার (${serverHost}) এর সাথে সংযোগ ব্যর্থ হয়েছে: ${err.message}`
+    });
+  } finally {
+    if (pool) {
+      try {
+        await pool.close();
+      } catch (closeErr) {
+        console.error('[AttendanceCheck] Error closing MSSQL pool:', closeErr);
+      }
+    }
+  }
+};

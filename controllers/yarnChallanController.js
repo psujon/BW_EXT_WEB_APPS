@@ -1,5 +1,14 @@
 const { prisma } = require('../db');
 
+const parsePositiveQty = (val) => {
+  if (val === null || val === undefined) return null;
+  const str = String(val).trim().replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d));
+  if (str === '') return null;
+  const num = parseFloat(str);
+  if (isNaN(num) || num <= 0) return null;
+  return Number(num.toFixed(2));
+};
+
 exports.getAll = async (req, res) => {
   try {
     const { search, limit } = req.query;
@@ -32,6 +41,7 @@ exports.getAll = async (req, res) => {
     });
     const result = list.map(yc => ({
       ...yc,
+      quantity: Number(yc.quantity),
       section_name: yc.section?.name || null,
       style_no: yc.style?.style_no || null,
       process_name: yc.process?.process_name || null,
@@ -53,8 +63,12 @@ exports.create = async (req, res) => {
   const stId = parseInt(style_id);
   const prId = parseInt(process_id);
   const colId = parseInt(color_id);
-  const qty = parseInt(quantity);
+  const qty = parsePositiveQty(quantity);
   const userId = req.user ? req.user.id : null;
+
+  if (qty === null) {
+    return res.status(400).json({ message: 'দয়া করে সঠিক কোয়ানটিটি (০ এর বেশি) প্রদান করুন!' });
+  }
 
   try {
     const buyerOrder = await prisma.buyerOrder.findFirst({
@@ -72,10 +86,10 @@ exports.create = async (req, res) => {
       });
     }
 
-    const currentReceived = buyerOrder.yarn_received || 0;
-    const availableQty = buyerOrder.order_quantity - currentReceived;
+    const currentReceived = Number(buyerOrder.yarn_received || 0);
+    const availableQty = Number((Number(buyerOrder.order_quantity) - currentReceived).toFixed(2));
 
-    if (qty > availableQty) {
+    if (qty > availableQty + 1e-9) {
       return res.status(400).json({ 
         message: `চালানের পরিমাণ বায়ার অর্ডার কোয়ানটিটি অতিক্রম করেছে! বায়ার অর্ডার: ${buyerOrder.order_quantity} pcs, ইতিমধ্যে প্রাপ্ত: ${currentReceived} pcs, সর্বোচ্চ নতুন জমা দেওয়া যাবে: ${availableQty < 0 ? 0 : availableQty} pcs।` 
       });
@@ -127,8 +141,12 @@ exports.update = async (req, res) => {
   const stId = parseInt(style_id);
   const prId = parseInt(process_id);
   const colId = parseInt(color_id);
-  const newQty = parseInt(quantity);
+  const newQty = parsePositiveQty(quantity);
   const userId = req.user ? req.user.id : null;
+
+  if (newQty === null) {
+    return res.status(400).json({ message: 'দয়া করে সঠিক কোয়ানটিটি (০ এর বেশি) প্রদান করুন!' });
+  }
 
   try {
     const existingChallan = await prisma.yarnChallan.findUnique({
@@ -161,13 +179,13 @@ exports.update = async (req, res) => {
       existingChallan.color_id === colId
     );
 
-    let effectiveReceived = targetBuyerOrder.yarn_received || 0;
+    let effectiveReceived = Number(targetBuyerOrder.yarn_received || 0);
     if (isSameOrder) {
-      effectiveReceived -= existingChallan.quantity;
+      effectiveReceived = Number((effectiveReceived - Number(existingChallan.quantity)).toFixed(2));
     }
 
-    const availableQty = targetBuyerOrder.order_quantity - effectiveReceived;
-    if (newQty > availableQty) {
+    const availableQty = Number((Number(targetBuyerOrder.order_quantity) - effectiveReceived).toFixed(2));
+    if (newQty > availableQty + 1e-9) {
       return res.status(400).json({ 
         message: `চালানের পরিমাণ বায়ার অর্ডার কোয়ানটিটি অতিক্রম করেছে! বায়ার অর্ডার: ${targetBuyerOrder.order_quantity} pcs, সর্বোচ্চ নতুন জমা দেওয়া যাবে: ${availableQty < 0 ? 0 : availableQty} pcs।` 
       });
@@ -188,7 +206,7 @@ exports.update = async (req, res) => {
       });
 
       if (oldBuyerOrder) {
-        const newReceived = Math.max(0, oldBuyerOrder.yarn_received - existingChallan.quantity);
+        const newReceived = Math.max(0, Number((Number(oldBuyerOrder.yarn_received || 0) - Number(existingChallan.quantity)).toFixed(2)));
         await tx.buyerOrder.update({
           where: { id: oldBuyerOrder.id },
           data: { 
@@ -255,7 +273,7 @@ exports.delete = async (req, res) => {
         });
 
         if (buyerOrder) {
-          const newReceived = Math.max(0, buyerOrder.yarn_received - existingChallan.quantity);
+          const newReceived = Math.max(0, Number((Number(buyerOrder.yarn_received || 0) - Number(existingChallan.quantity)).toFixed(2)));
           await tx.buyerOrder.update({
             where: { id: buyerOrder.id },
             data: { 

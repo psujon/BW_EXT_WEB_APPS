@@ -112,6 +112,15 @@ const getTodayDateString = () => {
   return `${year}-${month}-${day}`;
 };
 
+const parsePositiveQty = (val) => {
+  if (val === null || val === undefined) return null;
+  const str = String(val).trim().replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d));
+  if (str === '') return null;
+  const num = parseFloat(str);
+  if (isNaN(num) || num <= 0) return null;
+  return Number(num.toFixed(2));
+};
+
 export default function YarnChallan({ token }) {
   const [challans, setChallans] = useState([]);
   const [sections, setSections] = useState([]);
@@ -230,6 +239,14 @@ export default function YarnChallan({ token }) {
       return;
     }
 
+    const parsedQty = parsePositiveQty(quantity);
+    if (parsedQty === null) {
+      const errMsg = 'দয়া করে সঠিক কোয়ানটিটি (০ এর বেশি) প্রদান করুন!';
+      setFormError(errMsg);
+      toast.error(errMsg);
+      return;
+    }
+
     const payload = {
       section_id: parseInt(sectionId),
       style_id: parseInt(styleId),
@@ -238,7 +255,7 @@ export default function YarnChallan({ token }) {
       challan_no: challanNo ? challanNo.trim() : null,
       gate_pass_no: gatePassNo ? gatePassNo.trim() : null,
       challan_date: challanDate || null,
-      quantity: parseInt(quantity)
+      quantity: parsedQty
     };
 
     if (editingId !== null) {
@@ -318,7 +335,7 @@ export default function YarnChallan({ token }) {
     setColorId(item.color_id || '');
     setChallanNo(item.challan_no || '');
     setGatePassNo(item.gate_pass_no || '');
-    setQuantity(item.quantity ? item.quantity.toString() : '');
+    setQuantity(item.quantity !== null && item.quantity !== undefined ? String(Number(item.quantity)) : '');
 
     if (item.challan_date) {
       const dbDate = new Date(item.challan_date);
@@ -521,10 +538,12 @@ export default function YarnChallan({ token }) {
               <label className="block text-sm font-medium text-slate-300 mb-1.5">কোয়ানটিটি *</label>
               <input
                 type="number"
+                step="any"
+                min="0.01"
                 className="w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors"
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
-                placeholder="5000"
+                placeholder="5000 বা 6.12"
                 required
               />
             </div>

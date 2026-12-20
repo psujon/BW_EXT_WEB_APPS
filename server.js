@@ -47,10 +47,13 @@ app.get('*', (req, res) => {
 });
 
 const { initAutoBackupScheduler } = require('./services/backupScheduler');
+const { ensureYarnChallanSchema } = require('./services/ensureYarnChallanSchema');
 
 // Start Express server
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`🚀 Garments Dashboard Server running on http://0.0.0.0:${PORT}`);
+  // Automatically ensure decimal columns for Yarn Challan on startup
+  ensureYarnChallanSchema();
   // Initialize Daily 5:00 PM Auto Backup Scheduler
   initAutoBackupScheduler();
 });

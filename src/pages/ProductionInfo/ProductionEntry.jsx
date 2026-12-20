@@ -1,6 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Edit3, Plus, Trash2, Save, UserCheck, ChevronDown, X } from 'lucide-react';
+import { Edit3, Plus, Trash2, Save, UserCheck, UserX, Loader2, ChevronDown, X } from 'lucide-react';
 import toast from 'react-hot-toast';
+
+const NO_ATTENDANCE_MSG = 'এই কার্ড নং এর এই দিনের কোনো হাজিরা নেই । প্রথমে হাজিরা চেক করুন ।';
+
+const createEmptyCardRow = () => ({
+  id: Date.now() + Math.random(),
+  card_no: '',
+  employee_id: null,
+  emp_name: '',
+  quantity: '',
+  attendance_status: null, // null | 'checking' | 'present' | 'absent' | 'error'
+  attendance_code: null,
+  attendance_checked_key: null
+});
 
 // Helper to parse positive numeric quantity (supporting Bengali digits and rejecting <= 0)
 const parsePositiveQty = (val) => {
@@ -137,11 +150,12 @@ export default function ProductionEntry({ token }) {
   const [productionDate, setProductionDate] = useState(getTodayDateString());
 
   // Dynamic Card Items List
-  const [cards, setCards] = useState([
-    { id: Date.now(), card_no: '', employee_id: null, emp_name: '', quantity: '' }
-  ]);
+  const [cards, setCards] = useState([createEmptyCardRow()]);
 
   const [saving, setSaving] = useState(false);
+  const qtyInputRefs = useRef({});
+  const cardInputRefs = useRef({});
+  const attendanceReqSeq = useRef({});
 
   useEffect(() => {
     fetchSections();
@@ -218,7 +232,10 @@ export default function ProductionEntry({ token }) {
             ...c,
             card_no: matched ? matched.card_no : c.card_no,
             employee_id: matched ? matched.id : null,
-            emp_name: matched ? matched.name : ''
+            emp_name: matched ? matched.name : '',
+            attendance_status: null,
+            attendance_code: null,
+            attendance_checked_key: null
           };
         }
         return c;
@@ -226,11 +243,22 @@ export default function ProductionEntry({ token }) {
     }
   };
 
+  // Production Date Change Handler (reset attendance verification so it re-checks for the new date)
+  const handleProductionDateChange = (newDate) => {
+    setProductionDate(newDate);
+    setCards(prev => prev.map(c => ({
+      ...c,
+      attendance_status: null,
+      attendance_code: null,
+      attendance_checked_key: null
+    })));
+  };
+
   // Card Rows Management
   const handleAddCardRow = () => {
     setCards(prev => [
       ...prev,
-      { id: Date.now(), card_no: '', employee_id: null, emp_name: '', quantity: '' }
+      createEmptyCardRow()
     ]);
   };
 
@@ -257,7 +285,10 @@ export default function ProductionEntry({ token }) {
           ...c,
           card_no: cardNoVal,
           employee_id: matchedEmp ? matchedEmp.id : null,
-          emp_name: matchedEmp ? matchedEmp.name : ''
+          emp_name: matchedEmp ? matchedEmp.name : '',
+          attendance_status: null,
+          attendance_code: null,
+          attendance_checked_key: null
         };
       }
       return c;
@@ -288,20 +319,144 @@ export default function ProductionEntry({ token }) {
     if (matchedEmp) {
       setCards(prev => prev.map(c => {
         if (c.id === id) {
+          const cardChanged = c.card_no.trim().toLowerCase() !== matchedEmp.card_no.trim().toLowerCase();
           return {
             ...c,
             card_no: matchedEmp.card_no,
             employee_id: matchedEmp.id,
-            emp_name: matchedEmp.name
+            emp_name: matchedEmp.name,
+            ...(cardChanged ? { attendance_status: null, attendance_code: null, attendance_checked_key: null } : {})
           };
         }
         return c;
       }));
-      toast.success(`"${secName}" সেকশনে ইমপ্লয়ী নিশ্চিত করা হয়েছে: ${matchedEmp.card_no} (${matchedEmp.name})`);
     } else {
-      setCards(prev => prev.map(c => c.id === id ? { ...c, employee_id: null, emp_name: '' } : c));
+      setCards(prev => prev.map(c => c.id === id ? {
+        ...c,
+        employee_id: null,
+        emp_name: '',
+        attendance_status: null,
+        attendance_code: null,
+        attendance_checked_key: null
+      } : c));
       toast.error(`"${secName}" সেকশনে "${cardNoVal}" কার্ড নম্বরের কোনো একটিভ ইমপ্লয়ী পাওয়া যায়নি!`);
     }
+  };
+
+  // Check Attendance ('P' or 'LT') from 10.10.54.200 when moving to Quantity field
+  const checkRowAttendance = async (rowId, cardNo, workDate) => {
+    const checkKey = `${cardNo}__${workDate}`;
+    const nextSeq = (attendanceReqSeq.current[rowId] || 0) + 1;
+    attendanceReqSeq.current[rowId] = nextSeq;
+
+    setCards(prev => prev.map(c =>
+      c.id === rowId
+        ? { ...c, attendance_status: 'checking', attendance_code: null }
+        : c
+    ));
+
+    try {
+      const res = await fetch(
+        `/api/production/check-attendance?card_no=${encodeURIComponent(cardNo)}&work_date=${encodeURIComponent(workDate)}`,
+        { headers: { 'Authorization': `Bearer ${token}` } }
+      );
+      const data = await res.json();
+
+      // Ignore stale response if user changed card or date in the meantime
+      if (attendanceReqSeq.current[rowId] !== nextSeq) return false;
+
+      if (!res.ok) {
+        setCards(prev => prev.map(c =>
+          c.id === rowId
+            ? { ...c, attendance_status: 'error', attendance_code: null, attendance_checked_key: null, quantity: '' }
+            : c
+        ));
+        if (qtyInputRefs.current[rowId]) qtyInputRefs.current[rowId].blur();
+        toast.error(data.message || 'হাজিরা যাচাই করা যায়নি!', { duration: 5000 });
+        return false;
+      }
+
+      if (data.present) {
+        setCards(prev => prev.map(c =>
+          c.id === rowId
+            ? {
+                ...c,
+                attendance_status: 'present',
+                attendance_code: data.status || 'P',
+                attendance_checked_key: checkKey
+              }
+            : c
+        ));
+        // Keep/restore focus on Quantity field so user can type immediately
+        setTimeout(() => {
+          if (qtyInputRefs.current[rowId]) qtyInputRefs.current[rowId].focus();
+        }, 0);
+        return true;
+      } else {
+        setCards(prev => prev.map(c =>
+          c.id === rowId
+            ? {
+                ...c,
+                attendance_status: 'absent',
+                attendance_code: data.status || null,
+                attendance_checked_key: checkKey,
+                quantity: ''
+              }
+            : c
+        ));
+        if (qtyInputRefs.current[rowId]) qtyInputRefs.current[rowId].blur();
+        toast.error(data.message || NO_ATTENDANCE_MSG, { duration: 5000 });
+        return false;
+      }
+    } catch (err) {
+      if (attendanceReqSeq.current[rowId] !== nextSeq) return false;
+      setCards(prev => prev.map(c =>
+        c.id === rowId
+          ? { ...c, attendance_status: 'error', attendance_code: null, attendance_checked_key: null, quantity: '' }
+          : c
+      ));
+      if (qtyInputRefs.current[rowId]) qtyInputRefs.current[rowId].blur();
+      toast.error(`হাজিরা সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে: ${err.message}`, { duration: 5000 });
+      return false;
+    }
+  };
+
+  // Triggered whenever user moves to the Quantity field after entering Card No
+  const handleQuantityFocus = (item, e) => {
+    if (!productionDate) {
+      e.target.blur();
+      toast.error('দয়া করে প্রথমে প্রোডাকশন ডেট নির্বাচন করুন!');
+      return;
+    }
+
+    const availableEmployees = getSectionEmployees();
+    const trimmedVal = item.card_no.trim().toLowerCase();
+    const matchedEmp = availableEmployees.find(emp => emp.card_no.trim().toLowerCase() === trimmedVal) ||
+      availableEmployees.find(emp => emp.card_no.trim().toLowerCase().includes(trimmedVal));
+
+    if (!matchedEmp) {
+      e.target.blur();
+      return;
+    }
+
+    const effectiveCardNo = matchedEmp.card_no;
+    const checkKey = `${effectiveCardNo}__${productionDate}`;
+
+    if (item.attendance_checked_key === checkKey && item.attendance_status === 'present') {
+      return;
+    }
+
+    if (item.attendance_checked_key === checkKey && item.attendance_status === 'absent') {
+      e.target.blur();
+      toast.error(NO_ATTENDANCE_MSG, { duration: 5000 });
+      return;
+    }
+
+    if (item.attendance_status === 'checking') {
+      return;
+    }
+
+    checkRowAttendance(item.id, effectiveCardNo, productionDate);
   };
 
   const handleCardFieldChange = (id, field, value) => {
@@ -322,6 +477,21 @@ export default function ProductionEntry({ token }) {
       const selectedSec = sections.find(s => s.id === parseInt(sectionId));
       const secName = selectedSec ? selectedSec.name : '';
       toast.error(`"${secName}" সেকশনে কার্ড নম্বর (${invalidCard.card_no}) এর একটিভ ইমপ্লয়ী পাওয়া যায়নি!`);
+      return;
+    }
+
+    const checkingCard = cards.find(c => c.card_no.trim() !== '' && c.attendance_status === 'checking');
+    if (checkingCard) {
+      toast.error('হাজিরা যাচাই করা হচ্ছে, অনুগ্রহ করে একটু অপেক্ষা করুন...');
+      return;
+    }
+
+    const absentCard = cards.find(c =>
+      c.card_no.trim() !== '' &&
+      (c.attendance_status !== 'present' || c.attendance_checked_key !== `${c.card_no.trim()}__${productionDate}`)
+    );
+    if (absentCard) {
+      toast.error(`${absentCard.card_no}: ${NO_ATTENDANCE_MSG}`, { duration: 5000 });
       return;
     }
 
@@ -382,7 +552,7 @@ export default function ProductionEntry({ token }) {
       })
       .then((data) => {
         toast.success(data.message || 'সবগুলো কার্ডের প্রোডাকশন এন্ট্রি সফলভাবে ডাটাবেজে সংরক্ষণ করা হয়েছে!');
-        setCards([{ id: Date.now(), card_no: '', employee_id: null, emp_name: '', quantity: '' }]);
+        setCards([createEmptyCardRow()]);
         setSaving(false);
       })
       .catch(err => {
@@ -512,7 +682,7 @@ export default function ProductionEntry({ token }) {
                 type="date"
                 className="w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors"
                 value={productionDate}
-                onChange={(e) => setProductionDate(e.target.value)}
+                onChange={(e) => handleProductionDateChange(e.target.value)}
                 required
               />
             </div>
@@ -537,19 +707,34 @@ export default function ProductionEntry({ token }) {
           </div>
 
           <div className="space-y-3">
-            {cards.map((item, index) => (
-              <div key={item.id} className="flex flex-col md:flex-row items-center gap-3 bg-[#0b0f19]/40 border border-white/6 p-3 rounded-xl">
+            {cards.map((item, index) => {
+              const isAbsent = item.attendance_status === 'absent' || item.attendance_status === 'error';
+              const isPresent = item.attendance_status === 'present';
+              const isChecking = item.attendance_status === 'checking';
+
+              return (
+              <div key={item.id} className="flex flex-col md:flex-row items-start md:items-center gap-3 bg-[#0b0f19]/40 border border-white/6 p-3 rounded-xl">
                 <span className="text-xs font-bold text-slate-400 w-8 shrink-0">#{index + 1}</span>
 
                 {/* Card No Input with Section-wise Search */}
                 <div className="w-full md:flex-1 relative">
                   <input
+                    ref={(el) => { cardInputRefs.current[item.id] = el; }}
                     type="text"
                     list={`employee-cards-${sectionId}`}
                     className="w-full bg-[#0b0f19]/60 border border-white/6 rounded-lg py-2 px-3 pr-16 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors font-medium"
                     value={item.card_no}
                     onChange={(e) => handleCardNoChange(item.id, e.target.value)}
                     onBlur={(e) => handleCardNoBlur(item.id, e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleCardNoBlur(item.id, e.target.value);
+                        if (qtyInputRefs.current[item.id]) {
+                          qtyInputRefs.current[item.id].focus();
+                        }
+                      }
+                    }}
                     placeholder={sectionId ? "কার্ড নম্বর লিখুন বা সিলেক্ট করুন" : "প্রথমে সেকশন সিলেক্ট করুন"}
                     required
                   />
@@ -560,42 +745,88 @@ export default function ProductionEntry({ token }) {
                   )}
                 </div>
 
-                {/* Employee Name (Auto Populated) */}
-                <div className="w-full md:flex-1 relative">
-                  <input
-                    type="text"
-                    readOnly
-                    className={`w-full border rounded-lg py-2 px-3 text-sm focus:outline-none transition-colors ${item.emp_name
-                      ? 'bg-sky-500/10 border-sky-500/30 text-sky-300 font-semibold'
-                      : 'bg-[#0b0f19]/30 border-red-500/20 text-red-400 placeholder:text-slate-600'
+                {/* Employee Name (Auto Populated + Attendance Status Highlight) */}
+                <div className="w-full md:flex-1">
+                  <div className="relative">
+                    <input
+                      type="text"
+                      readOnly
+                      tabIndex={-1}
+                      className={`w-full border rounded-lg py-2 px-3 pr-20 text-sm focus:outline-none transition-colors ${
+                        isAbsent
+                          ? 'bg-rose-500/15 border-rose-500 text-rose-300 font-semibold ring-1 ring-rose-500/40'
+                          : isPresent
+                            ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300 font-semibold'
+                            : item.emp_name
+                              ? 'bg-sky-500/10 border-sky-500/30 text-sky-300 font-semibold'
+                              : 'bg-[#0b0f19]/30 border-red-500/20 text-red-400 placeholder:text-slate-600'
                       }`}
-                    value={item.emp_name}
-                    placeholder="সেকশন ওয়াইজ ইমপ্লয়ীর নাম"
-                  />
-                  {item.emp_name && (
-                    <UserCheck size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-sky-400" />
+                      value={item.emp_name}
+                      placeholder="সেকশন ওয়াইজ ইমপ্লয়ীর নাম"
+                    />
+                    {isChecking && (
+                      <span className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[10px] font-semibold text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded">
+                        <Loader2 size={12} className="animate-spin" />
+                        চেক...
+                      </span>
+                    )}
+                    {isPresent && (
+                      <span className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[10px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 rounded">
+                        <UserCheck size={12} />
+                        {item.attendance_code || 'P'}
+                      </span>
+                    )}
+                    {isAbsent && (
+                      <span className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[10px] font-bold text-rose-200 bg-rose-500/25 border border-rose-500/50 px-1.5 py-0.5 rounded">
+                        <UserX size={12} />
+                        {item.attendance_code ? item.attendance_code : 'অনুপস্থিত'}
+                      </span>
+                    )}
+                    {!isChecking && !isPresent && !isAbsent && item.emp_name && (
+                      <UserCheck size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-sky-400" />
+                    )}
+                  </div>
+                  {item.attendance_status === 'absent' && (
+                    <p className="text-[11px] text-rose-400 mt-1 font-medium pl-1">
+                      ⚠️ {NO_ATTENDANCE_MSG}
+                    </p>
                   )}
                 </div>
 
                 {/* Quantity Input */}
                 <div className="w-full md:flex-1">
                   <input
+                    ref={(el) => { qtyInputRefs.current[item.id] = el; }}
                     type="number"
                     step="any"
                     min="0.01"
                     disabled={!item.emp_name}
+                    readOnly={!isPresent}
+                    onFocus={(e) => handleQuantityFocus(item, e)}
                     className={`w-full border rounded-lg py-2 px-3 text-sm focus:outline-none transition-colors ${!item.emp_name
                       ? 'bg-[#0b0f19]/20 border-white/5 text-slate-600 cursor-not-allowed opacity-50'
-                      : item.quantity !== '' && !parsePositiveQty(item.quantity)
-                        ? 'bg-rose-500/10 border-rose-500/60 text-rose-300 focus:border-rose-500'
-                        : 'bg-[#0b0f19]/60 border-white/6 text-slate-100 focus:border-sky-500'
+                      : isAbsent
+                        ? 'bg-rose-500/10 border-rose-500/40 text-rose-300 cursor-not-allowed opacity-70'
+                        : isChecking
+                          ? 'bg-amber-500/5 border-amber-500/30 text-amber-200'
+                          : item.quantity !== '' && !parsePositiveQty(item.quantity)
+                            ? 'bg-rose-500/10 border-rose-500/60 text-rose-300 focus:border-rose-500'
+                            : 'bg-[#0b0f19]/60 border-white/6 text-slate-100 focus:border-sky-500'
                       }`}
                     value={item.quantity}
                     onChange={(e) => handleCardFieldChange(item.id, 'quantity', e.target.value)}
-                    placeholder={item.emp_name ? "কোয়ান্টিটি (> 0 pcs)" : "কার্ড নং না থাকায় নিষ্ক্রিয়"}
+                    placeholder={
+                      !item.emp_name
+                        ? "কার্ড নং না থাকায় নিষ্ক্রিয়"
+                        : isChecking
+                          ? "হাজিরা যাচাই হচ্ছে..."
+                          : isAbsent
+                            ? "হাজিরা না থাকায় নিষ্ক্রিয়"
+                            : "কোয়ান্টিটি (> 0 pcs)"
+                    }
                     required
                   />
-                  {item.emp_name && item.quantity !== '' && !parsePositiveQty(item.quantity) && (
+                  {item.emp_name && isPresent && item.quantity !== '' && !parsePositiveQty(item.quantity) && (
                     <p className="text-[11px] text-rose-400 mt-1 font-medium pl-1">
                       ⚠️ কোয়ান্টিটি অবশ্যই ০ এর বেশি হতে হবে
                     </p>
@@ -628,7 +859,8 @@ export default function ProductionEntry({ token }) {
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
 
           <datalist id={`employee-cards-${sectionId}`}>

@@ -1924,7 +1924,7 @@ exports.getBuyerOrderReport = async (req, res) => {
     });
 
     const totalOrderQty = list.reduce((acc, curr) => acc + curr.order_quantity, 0);
-    const totalYarnReceived = list.reduce((acc, curr) => acc + (curr.yarn_received || 0), 0);
+    const totalYarnReceived = Number(list.reduce((acc, curr) => acc + Number(curr.yarn_received || 0), 0).toFixed(2));
 
     res.json({
       summary: {
@@ -1934,6 +1934,7 @@ exports.getBuyerOrderReport = async (req, res) => {
       },
       data: list.map(item => ({
         ...item,
+        yarn_received: Number(item.yarn_received || 0),
         section_name: item.section?.name || '—',
         buyer_name: item.buyer?.name || '—',
         style_no: item.style?.style_no || '—',

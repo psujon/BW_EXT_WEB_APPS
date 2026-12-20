@@ -32,6 +32,7 @@ exports.getAll = async (req, res) => {
     });
     const result = list.map(bo => ({
       ...bo,
+      yarn_received: Number(bo.yarn_received || 0),
       section_name: bo.section?.name || null,
       buyer_name: bo.buyer?.name || null,
       style_no: bo.style?.style_no || null,

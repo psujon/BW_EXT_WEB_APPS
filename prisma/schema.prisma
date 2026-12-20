@@ -180,7 +180,7 @@ model BuyerOrder {
   process_id            Int
   color_id              Int
   order_quantity        Int
-  yarn_received         Int                    @default(0)
+  yarn_received         Decimal                @default(0) @db.Decimal(12, 2)
   processed_by          Int?
   processed_date        DateTime?              @default(now())
   section               Section                @relation(fields: [section_id], references: [id], onDelete: Cascade)
@@ -203,7 +203,7 @@ model YarnChallan {
   challan_no     String?   @db.VarChar(100)
   gate_pass_no   String?   @db.VarChar(100)
   challan_date   DateTime? @db.Date
-  quantity       Int
+  quantity       Decimal   @db.Decimal(12, 2)
   processed_by   Int?
   processed_date DateTime? @default(now())
   section        Section   @relation(fields: [section_id], references: [id], onDelete: Cascade)
