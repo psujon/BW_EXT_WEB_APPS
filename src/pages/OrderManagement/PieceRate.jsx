@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { DollarSign, Edit, Trash2, XCircle, Search, AlertCircle, ChevronDown, X, Calendar, RotateCcw, Download, Loader2 } from 'lucide-react';
+import { DollarSign, Edit, Trash2, XCircle, Search, AlertCircle, ChevronDown, X, Calendar, RotateCcw, Download, Loader2, TrendingUp, History } from 'lucide-react';
 import toast from 'react-hot-toast';
+import PieceRateIncrementModal from './PieceRateIncrementModal';
+import PieceRateIncrementHistoryModal from './PieceRateIncrementHistoryModal';
 
 function SearchableSelect({
   options = [],
@@ -128,6 +130,10 @@ export default function PieceRate({ token }) {
   const [importEndDate, setImportEndDate] = useState(getTodayDateString());
   const [importEffectiveDate, setImportEffectiveDate] = useState(getTodayDateString());
   const [importing, setImporting] = useState(false);
+
+  // Increment & History Modal States
+  const [showIncrementModal, setShowIncrementModal] = useState(false);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
 
   // Date Filter States (Defaults to Today's Date)
   const [filterFromDate, setFilterFromDate] = useState(getTodayDateString());
@@ -638,6 +644,24 @@ export default function PieceRate({ token }) {
                   <Download size={13} />
                   <span>বাল্ক ইমপোর্ট</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setShowIncrementModal(true)}
+                  className="bg-amber-500/10 border border-amber-500/25 hover:bg-amber-500/20 text-amber-300 text-xs font-semibold py-1 px-3 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5"
+                  title="প্রতিটি স্টাইলে শতাংশ (%) বা নির্দিষ্ট টাকা (BDT) ইনক্রিমেন্ট দিন"
+                >
+                  <TrendingUp size={13} />
+                  <span>রেট ইনক্রিমেন্ট</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowHistoryModal(true)}
+                  className="bg-sky-500/10 border border-sky-500/25 hover:bg-sky-500/20 text-sky-300 text-xs font-semibold py-1 px-3 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5"
+                  title="ইনক্রিমেন্ট হিস্ট্রি দেখুন এবং প্রয়োজনে আগের রেটে রিভার্ট করুন"
+                >
+                  <History size={13} />
+                  <span>ইনক্রিমেন্ট হিস্ট্রি</span>
+                </button>
               </div>
 
               {/* Real-time Piece Rate Search Option */}
@@ -937,6 +961,37 @@ export default function PieceRate({ token }) {
           </div>
         </div>
       )}
+
+      {/* Style-wise Piece Rate Increment Modal */}
+      <PieceRateIncrementModal
+        isOpen={showIncrementModal}
+        onClose={() => setShowIncrementModal(false)}
+        token={token}
+        sections={sections}
+        defaultSectionId={sectionId || 'All'}
+        defaultEffectiveDate={filterToDate || getTodayDateString()}
+        onSuccess={(targetDate) => {
+          if (targetDate) {
+            setFilterFromDate(targetDate);
+            setFilterToDate(targetDate);
+            fetchRates(targetDate, targetDate);
+          } else if (hasSearched) {
+            fetchRates();
+          }
+        }}
+      />
+
+      {/* Piece Rate Increment History & Auto-Revert Modal */}
+      <PieceRateIncrementHistoryModal
+        isOpen={showHistoryModal}
+        onClose={() => setShowHistoryModal(false)}
+        token={token}
+        onReverted={() => {
+          if (hasSearched) {
+            fetchRates();
+          }
+        }}
+      />
     </div>
   );
 }

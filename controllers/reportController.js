@@ -1556,7 +1556,7 @@ exports.generateMonthlyProductionStatementPdf = async (req, res) => {
 exports.generateMonthlyRateSheetPdf = async (req, res) => {
   let browser = null;
   try {
-    const { section_id, startDate, endDate } = req.query;
+    const { section_id, style_id, startDate, endDate } = req.query;
 
     if (!section_id || section_id === 'All') {
       return res.status(400).send('<html><body style="font-family:sans-serif; text-align:center; padding:50px; color:#e11d48;"><h2>সেকশন নির্বাচন করা বাধ্যতামূলক! (Section is required)</h2><p>দয়া করে ফিল্টার প্যানেল থেকে সেকশন সিলেক্ট করুন।</p></body></html>');
@@ -1570,9 +1570,19 @@ exports.generateMonthlyRateSheetPdf = async (req, res) => {
     const sec = await prisma.section.findUnique({ where: { id: parseInt(section_id) } });
     if (sec) sectionName = sec.name;
 
-    // Fetch all piece rates for this section with relations
+    // Filter piece rates strictly within the selected date range (when provided) so inactive old-month styles are skipped
+    const wherePieceRate = { section_id: parseInt(section_id) };
+    if (style_id && style_id !== 'All') {
+      wherePieceRate.style_id = parseInt(style_id);
+    }
+    if (startDate || endDate) {
+      wherePieceRate.effective_date = {};
+      if (startDate) wherePieceRate.effective_date.gte = new Date(`${startDate}T00:00:00.000Z`);
+      if (endDate) wherePieceRate.effective_date.lte = new Date(`${endDate}T23:59:59.999Z`);
+    }
+
     const pieceRates = await prisma.pieceRate.findMany({
-      where: { section_id: parseInt(section_id) },
+      where: wherePieceRate,
       include: {
         style: { select: { style_no: true } },
         process: { select: { process_name: true } },
@@ -1580,17 +1590,21 @@ exports.generateMonthlyRateSheetPdf = async (req, res) => {
       },
       orderBy: [
         { style_id: 'asc' },
-        { process_id: 'asc' }
+        { process_id: 'asc' },
+        { effective_date: 'asc' },
+        { id: 'asc' }
       ]
     });
 
-    // Also fetch production records in date range if specified, to catch any style/process/color logged in production
+    // Also fetch production records strictly within the selected date range to catch active styles missing a rate in this period
     const whereProd = { section_id: parseInt(section_id) };
-    if (startDate && endDate) {
-      whereProd.production_date = {
-        gte: new Date(startDate),
-        lte: new Date(`${endDate}T23:59:59.999Z`)
-      };
+    if (style_id && style_id !== 'All') {
+      whereProd.style_id = parseInt(style_id);
+    }
+    if (startDate || endDate) {
+      whereProd.production_date = {};
+      if (startDate) whereProd.production_date.gte = new Date(`${startDate}T00:00:00.000Z`);
+      if (endDate) whereProd.production_date.lte = new Date(`${endDate}T23:59:59.999Z`);
     }
 
     const productionList = await prisma.production.findMany({
@@ -1605,7 +1619,7 @@ exports.generateMonthlyRateSheetPdf = async (req, res) => {
     // Group & Deduplicate by (style_id, process_id, color_id) -> Single Rate View
     const rateGroupMap = new Map();
 
-    // 1. Populate from pieceRates table
+    // 1. Populate from pieceRates table (selected period only)
     pieceRates.forEach(pr => {
       const key = `${pr.style_id}-${pr.process_id}-${pr.color_id}`;
       rateGroupMap.set(key, {
@@ -1616,7 +1630,7 @@ exports.generateMonthlyRateSheetPdf = async (req, res) => {
       });
     });
 
-    // 2. Populate from production records (if any style/process/color logged in production doesn't have a rate yet)
+    // 2. Populate from production records in the selected period (if rate not set yet for this period -> 0.00)
     productionList.forEach(item => {
       const key = `${item.style_id}-${item.process_id}-${item.color_id}`;
       if (!rateGroupMap.has(key)) {
@@ -1629,8 +1643,17 @@ exports.generateMonthlyRateSheetPdf = async (req, res) => {
       }
     });
 
-    const rateList = Array.from(rateGroupMap.values());
+    const rateList = Array.from(rateGroupMap.values()).sort((a, b) => {
+      const stCmp = (a.styleNo || '').localeCompare(b.styleNo || '', undefined, { numeric: true });
+      if (stCmp !== 0) return stCmp;
+      const prCmp = (a.processName || '').localeCompare(b.processName || '', undefined, { numeric: true });
+      if (prCmp !== 0) return prCmp;
+      return (a.colorName || '').localeCompare(b.colorName || '', undefined, { numeric: true });
+    });
     const currentDateStr = new Date().toLocaleDateString('en-GB');
+    const periodStr = (startDate && endDate)
+      ? `${new Date(startDate).toLocaleDateString('en-GB')} to ${new Date(endDate).toLocaleDateString('en-GB')}`
+      : (startDate ? `From ${new Date(startDate).toLocaleDateString('en-GB')}` : (endDate ? `Up to ${new Date(endDate).toLocaleDateString('en-GB')}` : 'All Dates'));
 
     const rowsHtml = rateList.map((item, index) => `
       <tr>
@@ -1743,9 +1766,9 @@ exports.generateMonthlyRateSheetPdf = async (req, res) => {
 
         <table class="meta-table">
           <tr>
-            <td style="text-align: left; width: 40%;">Section : ${sectionName}</td>
-            <td style="text-align: center; width: 30%;"></td>
-            <td style="text-align: right; width: 30%;">Date : ${currentDateStr}</td>
+            <td style="text-align: left; width: 35%;">Section : ${sectionName}</td>
+            <td style="text-align: center; width: 40%;">Period : ${periodStr}</td>
+            <td style="text-align: right; width: 25%;">Print Date : ${currentDateStr}</td>
           </tr>
         </table>
 

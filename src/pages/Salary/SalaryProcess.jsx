@@ -149,7 +149,7 @@ export default function SalaryProcess({ token }) {
       const safeVal = Math.max(0, numVal);
       const updated = { ...w, [field]: safeVal };
       const gross = Number((
-        Number(updated.prod_wage || 0) +
+        Math.round(Number(updated.prod_wage || 0)) +
         Number(updated.attn_bonus || 0) +
         Number(updated.prod_bonus || 0) +
         Number(updated.no_work || 0) +
@@ -449,7 +449,7 @@ export default function SalaryProcess({ token }) {
                 <Banknote size={13} className="text-amber-400" />
                 <span>প্রোডাকশন ওয়েজ (Rate × Pcs)</span>
               </div>
-              <div className="text-xl font-bold text-amber-300 mt-1">{Number(liveTotals.prodWage.toFixed(2)).toLocaleString()} BDT</div>
+              <div className="text-xl font-bold text-amber-300 mt-1">{Math.round(liveTotals.prodWage).toLocaleString()} BDT</div>
             </div>
             <div className="bg-[#18223c]/75 border border-emerald-500/20 rounded-xl p-4">
               <div className="text-[11px] text-emerald-300/80 flex items-center gap-1.5">
@@ -543,7 +543,7 @@ export default function SalaryProcess({ token }) {
                               </span>
                             </td>
                             <td className="py-2.5 px-3 text-right text-cyan-300 font-semibold">{w.total_pcs.toFixed(2)}</td>
-                            <td className="py-2.5 px-3 text-right font-bold text-amber-300">{w.prod_wage.toFixed(2)}</td>
+                            <td className="py-2.5 px-3 text-right font-bold text-amber-300">{Math.round(Number(w.prod_wage || 0))}</td>
                             <td className="py-2 px-1.5">
                               <input
                                 type="number"

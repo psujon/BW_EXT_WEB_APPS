@@ -324,3 +324,44 @@ model SalaryDetail {
 
   @@map("salary_details")
 }
+
+model PieceRateIncrementBatch {
+  id             Int                      @id @default(autoincrement())
+  section_id     Int?
+  section_name   String                   @db.VarChar(100)
+  effective_date DateTime                 @db.Date
+  total_styles   Int                      @default(0)
+  total_items    Int                      @default(0)
+  remarks        String?                  @db.VarChar(255)
+  processed_by   Int?
+  processed_date DateTime                 @default(now())
+  items          PieceRateIncrementItem[]
+
+  @@map("piece_rate_increment_batches")
+}
+
+model PieceRateIncrementItem {
+  id                 Int                     @id @default(autoincrement())
+  batch_id           Int
+  piece_rate_id      Int
+  section_id         Int
+  style_id           Int
+  process_id         Int
+  color_id           Int
+  section_name       String?                 @db.VarChar(100)
+  style_no           String?                 @db.VarChar(100)
+  process_name       String?                 @db.VarChar(100)
+  color_name         String?                 @db.VarChar(100)
+  action_type        String                  @default("UPDATED") @db.VarChar(20)
+  old_rate           Decimal                 @default(0) @db.Decimal(10, 2)
+  old_effective_date DateTime?               @db.Date
+  increment_type     String                  @default("Percent") @db.VarChar(20)
+  increment_value    Decimal                 @default(0) @db.Decimal(10, 2)
+  increment_amount   Decimal                 @default(0) @db.Decimal(10, 2)
+  new_rate           Decimal                 @default(0) @db.Decimal(10, 2)
+  new_effective_date DateTime                @db.Date
+  created_at         DateTime                @default(now())
+  batch              PieceRateIncrementBatch @relation(fields: [batch_id], references: [id], onDelete: Cascade)
+
+  @@map("piece_rate_increment_items")
+}

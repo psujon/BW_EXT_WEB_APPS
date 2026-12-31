@@ -86,7 +86,7 @@ export default function SalarySheets({ token }) {
       const safeVal = Math.max(0, numVal);
       const updated = { ...d, [field]: safeVal };
       const gross = Number((
-        Number(updated.prod_wage || 0) +
+        Math.round(Number(updated.prod_wage || 0)) +
         Number(updated.attn_bonus || 0) +
         Number(updated.prod_bonus || 0) +
         Number(updated.no_work || 0) +
@@ -574,7 +574,7 @@ export default function SalarySheets({ token }) {
                           </td>
                           <td className="py-2 px-3 text-center text-violet-300">{d.block}</td>
                           <td className="py-2 px-3 text-right text-cyan-300">{d.total_pcs.toFixed(2)}</td>
-                          <td className="py-2 px-3 text-right font-bold text-amber-300">{d.prod_wage.toFixed(2)}</td>
+                          <td className="py-2 px-3 text-right font-bold text-amber-300">{Math.round(Number(d.prod_wage || 0))}</td>
                           <td className="py-2 px-1.5">
                             <input
                               type="number"

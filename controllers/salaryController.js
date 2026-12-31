@@ -245,7 +245,7 @@ exports.previewSalary = async (req, res) => {
       });
 
       totalPcs = Number(totalPcs.toFixed(2));
-      prodWage = Number(prodWage.toFixed(2));
+      prodWage = Math.round(prodWage);
 
       return {
         employee_id: worker.employee_id,
@@ -319,7 +319,7 @@ exports.previewSalary = async (req, res) => {
       salary_month: targetMonth,
       total_workers: workers.length,
       total_pcs: Number(totals.total_pcs.toFixed(2)),
-      total_prod_wage: Number(totals.total_prod_wage.toFixed(2)),
+      total_prod_wage: Math.round(totals.total_prod_wage),
       total_gross_pay: Number(totals.total_gross_pay.toFixed(2)),
       total_net_pay: Number(totals.total_net_pay.toFixed(2)),
       missing_rate_count: missingRateDetails.length,
@@ -376,7 +376,7 @@ exports.processAndSaveSalary = async (req, res) => {
 
     const preparedWorkers = workers.map(w => {
       const wTotalPcs = Number(Number(w.total_pcs || 0).toFixed(2));
-      const wProdWage = Number(Number(w.prod_wage || 0).toFixed(2));
+      const wProdWage = Math.round(Number(w.prod_wage || 0));
       const wAttDays = parseInt(w.attendance_days) || 0;
       const wAttnBonus = Number(Number(w.attn_bonus || 0).toFixed(2));
       const wProdBonus = Number(Number(w.prod_bonus || 0).toFixed(2));
@@ -414,7 +414,7 @@ exports.processAndSaveSalary = async (req, res) => {
     });
 
     totalPcs = Number(totalPcs.toFixed(2));
-    totalProdWage = Number(totalProdWage.toFixed(2));
+    totalProdWage = Math.round(totalProdWage);
     totalGrossPay = Number(totalGrossPay.toFixed(2));
     totalNetPay = Number(totalNetPay.toFixed(2));
 
@@ -599,6 +599,7 @@ exports.updateBatch = async (req, res) => {
     }
 
     if (Array.isArray(details) && details.length > 0) {
+      let totalProdWage = 0;
       let totalGross = 0;
       let totalNet = 0;
 
@@ -612,15 +613,18 @@ exports.updateBatch = async (req, res) => {
         const noWork = Number(Number(d.no_work || 0).toFixed(2));
         const minAdj = Number(Number(d.min_wages_adj || 0).toFixed(2));
         const deduction = Number(Number(d.deduction || 0).toFixed(2));
-        const gross = Number((current.prod_wage + attnBonus + prodBonus + noWork + minAdj).toFixed(2));
+        const roundedProdWage = Math.round(Number(current.prod_wage || 0));
+        const gross = Number((roundedProdWage + attnBonus + prodBonus + noWork + minAdj).toFixed(2));
         const net = Number(Math.max(0, gross - deduction).toFixed(2));
 
+        totalProdWage += roundedProdWage;
         totalGross += gross;
         totalNet += net;
 
         await prisma.$executeRaw`
           UPDATE salary_details
-          SET attendance_days = ${attDays},
+          SET prod_wage = ${roundedProdWage},
+              attendance_days = ${attDays},
               attn_bonus = ${attnBonus},
               prod_bonus = ${prodBonus},
               no_work = ${noWork},
@@ -634,7 +638,8 @@ exports.updateBatch = async (req, res) => {
 
       await prisma.$executeRaw`
         UPDATE salary_processes
-        SET total_gross_pay = ${Number(totalGross.toFixed(2))},
+        SET total_prod_wage = ${Math.round(totalProdWage)},
+            total_gross_pay = ${Number(totalGross.toFixed(2))},
             total_net_pay = ${Number(totalNet.toFixed(2))},
             status = ${status || existing.status},
             remarks = ${remarks !== undefined ? remarks : existing.remarks}
@@ -707,7 +712,7 @@ exports.generateBatchSalarySheetPdf = async (req, res) => {
         <td class="c">${d.join_date ? new Date(d.join_date).toLocaleDateString('en-GB') : '—'}</td>
         <td class="c">${d.attendance_days}</td>
         <td class="r">${d.total_pcs.toFixed(2)}</td>
-        <td class="r bold">${d.prod_wage.toFixed(2)}</td>
+        <td class="r bold">${Math.round(d.prod_wage)}</td>
         <td class="r">${d.attn_bonus.toFixed(2)}</td>
         <td class="r">${d.prod_bonus.toFixed(2)}</td>
         <td class="r">${d.no_work.toFixed(2)}</td>
@@ -788,7 +793,7 @@ exports.generateBatchSalarySheetPdf = async (req, res) => {
             <tr class="total-row">
               <td colspan="7" class="r">GRAND TOTAL (${batch.details.length} WORKERS) :</td>
               <td class="r">${sumTotals.pcs.toFixed(2)}</td>
-              <td class="r">${sumTotals.prodWage.toFixed(2)}</td>
+              <td class="r">${Math.round(sumTotals.prodWage)}</td>
               <td class="r">${sumTotals.attnBonus.toFixed(2)}</td>
               <td class="r">${sumTotals.prodBonus.toFixed(2)}</td>
               <td class="r">${sumTotals.noWork.toFixed(2)}</td>
@@ -889,7 +894,7 @@ exports.generateBatchPayslipsPdf = async (req, res) => {
                   <td colspan="3" style="text-align: right; padding: 4px;">Total :</td>
                   <td style="text-align: right; padding: 4px;">${worker.total_pcs.toFixed(2)} pcs</td>
                   <td></td>
-                  <td style="text-align: right; padding: 4px;">${worker.prod_wage.toFixed(2)}</td>
+                  <td style="text-align: right; padding: 4px;">${Math.round(worker.prod_wage)}</td>
                 </tr>
               </tbody>
             </table>
@@ -897,7 +902,7 @@ exports.generateBatchPayslipsPdf = async (req, res) => {
             <table class="summary-calc-table">
               <tr>
                 <td style="width: 15%;">PROD. WAGE</td>
-                <td style="width: 18%; text-align: center;">${worker.prod_wage.toFixed(2)}</td>
+                <td style="width: 18%; text-align: center;">${Math.round(worker.prod_wage)}</td>
                 <td style="width: 17%;">ATTN. BONUS</td>
                 <td style="width: 17%; text-align: center;">${worker.attn_bonus.toFixed(2)}</td>
                 <td style="width: 16%;">PRODN. BONUS</td>
@@ -1028,7 +1033,7 @@ exports.exportBatchExcel = async (req, res) => {
           String(d.block || batch.block),
           d.attendance_days,
           d.total_pcs,
-          d.prod_wage,
+          Math.round(d.prod_wage),
           d.attn_bonus,
           d.prod_bonus,
           d.no_work,
@@ -1038,7 +1043,7 @@ exports.exportBatchExcel = async (req, res) => {
           d.net_pay
         ]),
         colWidths: [8, 14, 26, 18, 22, 12, 12, 14, 14, 14, 14, 12, 12, 14, 12, 14],
-        cellStyles: [3, 0, 0, 0, 0, 0, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+        cellStyles: [3, 0, 0, 0, 0, 0, 3, 2, 3, 2, 2, 2, 2, 2, 2, 2]
       });
       filename = `Salary_Sheet_${safeSec}_${safeBlk}_${batch.salary_year}_${monthPadded}.xlsx`;
     }
@@ -1212,6 +1217,7 @@ const computeSectionSalarySummary = async ({ startDate, endDate, section_id }) =
       totalPcs += g.totalPcs;
       totalWage += g.totalPcs * g.rate;
     });
+    totalWage = Math.round(totalWage);
     sectionMap.set(secName, {
       section_name: secName,
       source: 'Live Production',
@@ -1236,7 +1242,7 @@ const computeSectionSalarySummary = async ({ startDate, endDate, section_id }) =
       total_workers: s.cards.size,
       blocks: Array.from(s.blocks).join(', ') || 'Nil',
       total_pcs: Number(s.total_pcs.toFixed(2)),
-      prod_wage: Number(s.prod_wage.toFixed(2)),
+      prod_wage: Math.round(s.prod_wage),
       attn_bonus: Number(s.attn_bonus.toFixed(2)),
       prod_bonus: Number(s.prod_bonus.toFixed(2)),
       no_work: Number(s.no_work.toFixed(2)),
@@ -1322,7 +1328,7 @@ exports.generateSectionSalarySummaryPdf = async (req, res) => {
             <td class="c">${s.source === 'Processed' ? 'Processed' : 'Live Prod.'}</td>
             <td class="c bold">${s.total_workers}</td>
             <td class="r">${s.total_pcs.toFixed(2)}</td>
-            <td class="r bold">${s.prod_wage.toFixed(2)}</td>
+            <td class="r bold">${Math.round(s.prod_wage)}</td>
             <td class="r">${s.attn_bonus.toFixed(2)}</td>
             <td class="r">${s.prod_bonus.toFixed(2)}</td>
             <td class="r">${s.no_work.toFixed(2)}</td>
@@ -1401,7 +1407,7 @@ exports.generateSectionSalarySummaryPdf = async (req, res) => {
               <td colspan="4" class="r">GRAND TOTAL (${summary.sections.length} SECTIONS) :</td>
               <td class="c">${t.total_workers}</td>
               <td class="r">${t.total_pcs.toFixed(2)}</td>
-              <td class="r">${t.prod_wage.toFixed(2)}</td>
+              <td class="r">${Math.round(t.prod_wage)}</td>
               <td class="r">${t.attn_bonus.toFixed(2)}</td>
               <td class="r">${t.prod_bonus.toFixed(2)}</td>
               <td class="r">${t.no_work.toFixed(2)}</td>
@@ -1489,7 +1495,7 @@ exports.exportSectionSalarySummaryExcel = async (req, res) => {
       ],
       rows,
       colWidths: [8, 26, 16, 16, 12, 14, 15, 14, 14, 12, 12, 15, 12, 16],
-      cellStyles: [3, 0, 0, 0, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+      cellStyles: [3, 0, 0, 0, 3, 2, 3, 2, 2, 2, 2, 2, 2, 2]
     });
 
     const filename = `Section_Salary_Summary_${summary.from_date}_to_${summary.to_date}.xlsx`;
